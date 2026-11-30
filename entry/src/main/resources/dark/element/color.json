@@ -1,0 +1,52 @@
+{
+  "color": [
+    {
+      "name": "start_window_background",
+      "value": "#121212"
+    },
+    {
+      "name": "app_bg",
+      "value": "#121212"
+    },
+    {
+      "name": "card_bg",
+      "value": "#1E1E1E"
+    },
+    {
+      "name": "text_primary",
+      "value": "#E8E8E8"
+    },
+    {
+      "name": "text_secondary",
+      "value": "#9E9E9E"
+    },
+    {
+      "name": "accent",
+      "value": "#5B8FFF"
+    },
+    {
+      "name": "accent_pressed",
+      "value": "#4473DB"
+    },
+    {
+      "name": "success",
+      "value": "#3ED598"
+    },
+    {
+      "name": "danger",
+      "value": "#F2555A"
+    },
+    {
+      "name": "warning",
+      "value": "#FFB84D"
+    },
+    {
+      "name": "divider",
+      "value": "#2C2C2C"
+    },
+    {
+      "name": "chip_bg",
+      "value": "#2A2A2A"
+    }
+  ]
+}

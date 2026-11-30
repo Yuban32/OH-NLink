@@ -1,0 +1,92 @@
+import { CameraConnection } from '../core/camera/CameraConnection';
+
+/**
+ * 连接向导页（docs/02 第 5 节路由表 ConnectWizard）：
+ * 三步图文引导：相机菜单开启 Wi-Fi → 系统设置连接相机热点 → 返回应用自动探测连接。
+ */
+@Builder
+export function connectWizardBuilder() {
+  ConnectWizardPage()
+}
+
+@ComponentV2
+struct ConnectWizardPage {
+  conn: CameraConnection = CameraConnection.getInstance();
+
+  build() {
+    NavDestination() {
+      Scroll() {
+        Column({ space: 16 }) {
+          this.stepItem('1', '在相机上开启 Wi-Fi',
+            '尼康 Z 系列相机：菜单 → 设定 →「连接到智能设备」→ Wi-Fi 连接 → 开启。相机屏幕会显示网络名称（SSID）与密码。')
+          this.stepItem('2', '手机连接相机热点',
+            '打开系统设置 → Wi-Fi，选择相机显示的网络名称并输入密码。若系统提示"无法访问互联网"，请选择仍保持连接。')
+          this.stepItem('3', '返回镜桥开始连接',
+            '返回本应用，点击下方按钮开始自动探测相机并建立连接。')
+          Button('开始连接')
+            .width('100%')
+            .height(48)
+            .fontSize(16)
+            .backgroundColor('#2E7D32')
+            .onClick(() => {
+              this.conn.connect();
+              this.conn.navStack.pop();
+            })
+          Column({ space: 4 }) {
+            Text('连接失败时请检查：')
+              .fontSize(12)
+              .fontColor('#999999')
+            Text('1. 手机未自动切回其他 Wi-Fi；2. 相机进入省电休眠时，先半按快门唤醒；3. 相机菜单中确认 Wi-Fi 仍处于开启状态。')
+              .fontSize(12)
+              .fontColor('#999999')
+              .lineHeight(18)
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+          .padding({ left: 4, right: 4 })
+        }
+        .width('100%')
+        .padding(16)
+      }
+      .width('100%')
+      .height('100%')
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
+    }
+    .title('连接向导')
+  }
+
+  @Builder
+  stepItem(no: string, title: string, desc: string) {
+    Row({ space: 12 }) {
+      Stack() {
+        Circle({ width: 28, height: 28 })
+          .fill('#2E7D32')
+        Text(no)
+          .fontSize(14)
+          .fontWeight(FontWeight.Bold)
+          .fontColor('#FFFFFF')
+      }
+      .width(28)
+      .height(28)
+
+      Column({ space: 4 }) {
+        Text(title)
+          .fontSize(15)
+          .fontWeight(FontWeight.Medium)
+          .fontColor('#333333')
+        Text(desc)
+          .fontSize(13)
+          .fontColor('#666666')
+          .lineHeight(19)
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+    }
+    .width('100%')
+    .padding(16)
+    .borderRadius(12)
+    .backgroundColor('#F7F8FA')
+    .alignItems(VerticalAlign.Top)
+  }
+}
