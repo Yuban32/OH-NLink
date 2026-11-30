@@ -69,20 +69,32 @@ Ready ⇄ LiveViewActive；任意态 → Reconnecting（断线自动重试3次�
 - 事件通道事件（ObjectAdded/CaptureComplete）经 `CameraConnection` 分发给遥控/影库模块
 - 生命周期：`EntryAbility.onForeground` 恢复/重连并恢复取景，`onBackground` 暂停取景流（保持 socket，若被系统冻结则依赖重连）；`aboutToDisappear` 时 CloseSession
 
-## 5. 页面路由表（Navigation，根 `pages/Index.ets`）
+## 5. 页面导航结构（Navigation + Tabs，根 `pages/Index.ets`）
+
+Phase 1 UI 重构后为"悬浮页签 + 推入子页"两层结构（无独立首页路由）：
+
+**主层（Navigation NavBar 内 Tabs，悬浮胶囊页签栏）**
+
+| 页签 | 文件 | 内容 |
+|---|---|---|
+| 拍摄 / 连接向导（tab0，随连接状态切换文案） | `pages/RemoteControlPage.ets` / `pages/ConnectWizardPage.ets` | 连接前显示三步图文向导（相机菜单路径 → 连接 → 自动探测），连接后自动切为取景遥控页：取景流 + 顶部参数只读条（光圈/快门/ISO/EV）+ 点按取景区触发 AfDrive + 快门 |
+| 影库（tab1） | `pages/GalleryPage.ets` | 缩略图网格（LazyForEach + IDataSource + 串行取图队列）、多选批量下载、单张大图预览（NEF 显示"RAW"角标且提示需下载后查看） |
+| 设置（tab2） | `pages/SettingsPage.ets` | 连接状态卡（含断开按钮）、相机信息/相机地址/取景帧率/关于入口、调试日志与跳过 RAW 开关 |
+
+**子层（系统路由表 `resources/base/profile/router_map.json`，NavDestination 推入）**
 
 | 路由名 | 文件 | 内容 |
 |---|---|---|
-| HomePage | `pages/HomePage.ets` | 首页（连接中心）：连接状态卡、功能入口（遥控/影库/信息/设置）、断线提示与重连按钮 |
-| ConnectWizardPage | `pages/ConnectWizardPage.ets` | 三步图文：相机菜单路径 → 系统设置连接 → 自动探测连接；成功后展示型号与电量 |
-| CameraInfoPage | `pages/CameraInfoPage.ets` | 型号/序列号/固件/电量/存储容量 |
-| RemoteControlPage | `pages/RemoteControlPage.ets` | 取景流大图 + 底部控制条（快门、对焦模式）；点按取景区域触发 AfDrive；快门后拉取新对象回显；顶部参数只读条（光圈/快门/ISO/EV） |
-| GalleryPage | `pages/GalleryPage.ets` | 缩略图网格（LazyForEach + IDataSource + 串行取图队列）、多选批量下载、单张大图预览（NEF 显示"RAW"角标且提示需下载后查看） |
-| SettingsPage | `pages/SettingsPage.ets` | 下载偏好、取景帧率档位（高/中/省电）、日志开关、关于 |
-| AboutPage | `pages/AboutPage.ets` | 应用名「镜桥」、第三方工具声明、免责声明、隐私说明、权限用途说明 |
+| CameraInfo | `pages/CameraInfoPage.ets` | 型号/序列号/固件/电量/存储容量（基本信息 + 电池与存储两分组） |
+| ConnAddr | `pages/ConnAddrPage.ets` | 调试用优先连接地址（IP:端口，注明修改在下次连接生效） |
+| LiveViewFps | `pages/LiveViewFpsPage.ets` | 取景帧率档位单选：省电 10 / 标准 15 / 流畅 24 |
+| About | `pages/AboutPage.ets` | 关于镜桥 LensBridge、内部预览版声明 |
 
-- 平板适配：`GridRow`/断点，遥控页在宽屏（md/lg）改为"取景区 + 右侧控制栏"两栏；影库列数随断点 3→6
-- 深色模式：颜色全部走 `resources/base/element/color.json` + `dark/element/color.json`
+- 页签栏形态：`Tabs.barOverlap(true) + barFloatingStyle`（悬浮胶囊居中沉底，四周 28vp 边距）；可滚动内容底部预留 `FLOATING_BAR_CLEARANCE`（96vp，`ConnStateUi.ets`）避免被胶囊遮挡
+- Navigation 设置 `.hideTitleBar(true).hideToolBar(true)` 消除 NavBar 内 Free 模式空标题栏/工具栏各 56vp 的隐性预留（详见 `03-ptp-protocol-notes.md` §7 记录 #10）
+- **不要**对窗口调用 `setWindowLayoutFullScreen(true)`：会使窗口顶入状态栏，导致推入子页 TitleBar、拍摄页参数条渲染进状态栏区域（安全区失效，实测回归，已移除）
+- 平板适配：`GridRow`/断点，遥控页在宽屏（md/lg）改为"取景区 + 右侧控制栏"两栏；影库列数随断点 3→6（Phase 2）
+- 深色模式：颜色全部走 `resources/base/element/color.json` + `dark/element/color.json`（Phase 2）
 
 ## 6. 实时取景引擎（core/camera/LiveViewEngine）
 

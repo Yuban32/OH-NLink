@@ -26,6 +26,8 @@ export default class EntryAbility extends UIAbility {
         return;
       }
       hilog.info(DOMAIN, 'testTag', 'Succeeded in loading the content.');
+      // 不做 setWindowLayoutFullScreen：全屏窗口会把 NavDestination 标题栏与拍摄页参数条
+      // 顶进状态栏下方（顶部安全区失效）。NavBar 内容收缩已由 hideTitleBar/hideToolBar 修复。
     });
 
     try {

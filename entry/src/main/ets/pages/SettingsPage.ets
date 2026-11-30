@@ -1,47 +1,22 @@
 import { CameraConnection } from '../core/camera/CameraConnection';
-import { LiveViewFps } from '../core/camera/LiveViewEngine';
 import { AppSettings } from '../core/util/AppSettings';
 import { Logger } from '../core/util/Logger';
-
-const TAG: string = 'SettingsPage';
-
-/** 帧率档位展示名 */
-function fpsLabel(fps: number): string {
-  switch (fps) {
-    case LiveViewFps.LOW:
-      return '省电 10fps';
-    case LiveViewFps.HIGH:
-      return '流畅 24fps';
-    case LiveViewFps.MID:
-      return '标准 15fps';
-    default:
-      return '标准 15fps';
-  }
-}
+import { ConnState } from '../model/CameraTypes';
+import { connStateLabel, fpsLabel, stateColor, FLOATING_BAR_CLEARANCE } from './ConnStateUi';
 
 /**
- * 设置页（docs/02 第 5 节路由表 Settings）：
- * - 取景帧率档位（省电/标准/流畅，即时生效并持久化）
- * - 下载偏好（RAW+JPEG 双格式时批量下载仅取 JPEG）
- * - 调试日志开关
+ * 设置页签（悬浮 Tabs 第 3 页，docs/02 第 5 节）——混合式二级菜单：
+ * - 顶部连接状态卡：状态圆点 + 文案/原因 + 型号电量 + 断开按钮
+ * - 推页子项（行尾 chevron）：相机信息 / 相机地址 / 取景帧率（右侧当前档位）/ 关于镜桥
+ * - 内联 Toggle：跳过 RAW 下载 / 调试日志
  */
-@Builder
-export function settingsBuilder() {
-  SettingsPage()
-}
-
 @ComponentV2
-struct SettingsPage {
+export struct SettingsTab {
   conn: CameraConnection = CameraConnection.getInstance();
-  @Local liveViewFps: number = LiveViewFps.MID;
-  @Local logEnabled: boolean = true;
   @Local skipRaw: boolean = false;
-  @Local debugAddr: string = '';
-  private static readonly FPS_OPTIONS: Array<number> =
-    [LiveViewFps.LOW, LiveViewFps.MID, LiveViewFps.HIGH];
+  @Local logEnabled: boolean = true;
 
   aboutToAppear(): void {
-    this.liveViewFps = this.conn.getLiveViewFps();
     this.logEnabled = Logger.isEnabled();
     const ctx = getContext(this);
     AppSettings.getBool(ctx, AppSettings.KEY_LOG_ENABLED, true).then((v: boolean): void => {
@@ -51,95 +26,78 @@ struct SettingsPage {
     AppSettings.getBool(ctx, AppSettings.KEY_SKIP_RAW, false).then((v: boolean): void => {
       this.skipRaw = v;
     });
-    AppSettings.getString(ctx, AppSettings.KEY_DEBUG_CAMERA_ADDR, '').then((v: string): void => {
-      this.debugAddr = v;
-    });
   }
 
   build() {
-    NavDestination() {
-      Scroll() {
+    Scroll() {
+      Column() {
         Column({ space: 16 }) {
           this.connCard()
-          this.fpsCard()
-          this.downloadCard()
-          this.logCard()
+          this.menuCard()
+          this.toggleCard()
           Text('设置即时生效并保存在本机')
             .fontSize(12)
             .fontColor('#AAAAAA')
         }
         .width('100%')
-        .padding(16)
+        .constraintSize({ maxWidth: 560 })
+        .padding({ left: 16, right: 16, top: 16, bottom: FLOATING_BAR_CLEARANCE })
       }
       .width('100%')
-      .height('100%')
-      .align(Alignment.Top)
-      .scrollBar(BarState.Off)
+      .alignItems(HorizontalAlign.Center)
     }
-    .title('设置')
+    .width('100%')
+    .height('100%')
+    .align(Alignment.Top)
+    .scrollBar(BarState.Off)
   }
 
+  /** 连接状态卡：圆点（忙态转圈）+ 文案 + 型号电量，已连接时提供断开按钮 */
   @Builder
   connCard() {
-    Column({ space: 8 }) {
-      Text('连接')
-        .fontSize(15)
-        .fontWeight(FontWeight.Medium)
-        .fontColor('#333333')
-        .alignSelf(ItemAlign.Start)
-      Text('相机地址（可选）')
-        .fontSize(14)
-        .fontColor('#333333')
-        .alignSelf(ItemAlign.Start)
-      TextInput({ text: this.debugAddr, placeholder: '192.168.1.1 或 192.168.1.1:15740' })
-        .fontSize(14)
-        .height(44)
-        .backgroundColor('#FFFFFF')
-        .onChange((v: string) => {
-          this.debugAddr = v;
-        })
-        .onSubmit(() => {
-          this.applyDebugAddr();
-        })
-        .onBlur(() => {
-          this.applyDebugAddr();
-        })
-      Text('填写后优先连接该地址，失败再自动探测网关。适用于相机加入局域网（地址非网关）或模拟器联调场景；留空恢复自动探测。')
-        .fontSize(12)
-        .fontColor('#AAAAAA')
-    }
-    .width('100%')
-    .padding(16)
-    .borderRadius(12)
-    .backgroundColor('#F7F8FA')
-    .alignItems(HorizontalAlign.Start)
-  }
-
-  @Builder
-  fpsCard() {
     Column({ space: 12 }) {
-      Text('取景帧率档位')
-        .fontSize(15)
-        .fontWeight(FontWeight.Medium)
-        .fontColor('#333333')
-        .alignSelf(ItemAlign.Start)
       Row({ space: 8 }) {
-        ForEach(SettingsPage.FPS_OPTIONS, (v: number) => {
-          Text(fpsLabel(v))
+        if (this.isBusy()) {
+          LoadingProgress()
+            .width(18)
+            .height(18)
+            .color('#2E7D32')
+        } else {
+          Circle({ width: 10, height: 10 })
+            .fill(stateColor(this.conn.state))
+        }
+        Text(connStateLabel(this.conn.state))
+          .fontSize(16)
+          .fontWeight(FontWeight.Medium)
+          .fontColor('#333333')
+          .layoutWeight(1)
+        if (this.isOnline()) {
+          Button('断开')
             .fontSize(13)
-            .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-            .borderRadius(8)
-            .backgroundColor(this.liveViewFps === v ? '#2E7D32' : '#F2F3F5')
-            .fontColor(this.liveViewFps === v ? '#FFFFFF' : '#333333')
+            .height(32)
+            .padding({ left: 14, right: 14 })
+            .backgroundColor('#F2F3F5')
+            .fontColor('#C62828')
             .onClick(() => {
-              this.applyFps(v);
+              this.conn.disconnect();
             })
-        }, (v: number) => v.toString())
+        }
       }
       .width('100%')
-      Text('档位越高画面越流畅，耗电与发热相应增加')
-        .fontSize(12)
-        .fontColor('#AAAAAA')
+      .alignItems(VerticalAlign.Center)
+
+      if (this.isOnline() && this.conn.cameraInfo.model !== '') {
+        Text(this.batteryLine())
+          .fontSize(13)
+          .fontColor('#666666')
+          .alignSelf(ItemAlign.Start)
+      }
+      if (this.conn.stateReason !== '') {
+        Text(this.conn.stateReason)
+          .fontSize(12)
+          .fontColor('#C62828')
+          .alignSelf(ItemAlign.Start)
+      }
     }
     .width('100%')
     .padding(16)
@@ -148,22 +106,43 @@ struct SettingsPage {
     .alignItems(HorizontalAlign.Start)
   }
 
+  /** 推页分组：每行点击推入 NavDestination 子页，行尾 chevron */
   @Builder
-  downloadCard() {
-    Column({ space: 8 }) {
-      Text('下载偏好')
-        .fontSize(15)
-        .fontWeight(FontWeight.Medium)
-        .fontColor('#333333')
-        .alignSelf(ItemAlign.Start)
+  menuCard() {
+    Column() {
+      this.menuRow('相机信息', '型号、固件与电量', '', (): void => {
+        this.conn.navStack.pushPathByName('CameraInfo', '');
+      })
+      this.menuDivider()
+      this.menuRow('相机地址', '调试用优先连接地址', '', (): void => {
+        this.conn.navStack.pushPathByName('ConnAddr', '');
+      })
+      this.menuDivider()
+      this.menuRow('取景帧率', '取景流畅度与耗电', fpsLabel(this.conn.prefFps), (): void => {
+        this.conn.navStack.pushPathByName('LiveViewFps', '');
+      })
+      this.menuDivider()
+      this.menuRow('关于镜桥', '版本与协议说明', '', (): void => {
+        this.conn.navStack.pushPathByName('About', '');
+      })
+    }
+    .width('100%')
+    .borderRadius(12)
+    .backgroundColor('#F7F8FA')
+  }
+
+  /** 内联开关分组：跳过 RAW 下载 / 调试日志 */
+  @Builder
+  toggleCard() {
+    Column() {
       Row() {
-        Column({ space: 4 }) {
+        Column({ space: 2 }) {
           Text('RAW+JPEG 双格式仅下载 JPEG')
-            .fontSize(14)
+            .fontSize(15)
             .fontColor('#333333')
           Text('开启后批量下载时跳过 .NEF 原始文件')
             .fontSize(12)
-            .fontColor('#AAAAAA')
+            .fontColor('#999999')
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
@@ -173,49 +152,92 @@ struct SettingsPage {
           })
       }
       .width('100%')
-    }
-    .width('100%')
-    .padding(16)
-    .borderRadius(12)
-    .backgroundColor('#F7F8FA')
-    .alignItems(HorizontalAlign.Start)
-  }
+      .padding(16)
+      .alignItems(VerticalAlign.Center)
 
-  @Builder
-  logCard() {
-    Column({ space: 8 }) {
-      Text('诊断')
-        .fontSize(15)
-        .fontWeight(FontWeight.Medium)
-        .fontColor('#333333')
-        .alignSelf(ItemAlign.Start)
+      this.menuDivider()
+
       Row() {
-        Text('输出调试日志')
-          .fontSize(14)
-          .fontColor('#333333')
-          .layoutWeight(1)
+        Column({ space: 2 }) {
+          Text('输出调试日志')
+            .fontSize(15)
+            .fontColor('#333333')
+          Text('关闭后不再输出 hilog，可减少性能开销')
+            .fontSize(12)
+            .fontColor('#999999')
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
         Toggle({ type: ToggleType.Switch, isOn: this.logEnabled })
           .onChange((isOn: boolean) => {
             this.applyLog(isOn);
           })
       }
       .width('100%')
-      Text('关闭后应用不再输出 hilog 日志，可减少性能开销')
-        .fontSize(12)
-        .fontColor('#AAAAAA')
+      .padding(16)
+      .alignItems(VerticalAlign.Center)
+    }
+    .width('100%')
+    .borderRadius(12)
+    .backgroundColor('#F7F8FA')
+  }
+
+  /** 菜单行：标题 + 副标题 + 可选右侧值（绿色）+ chevron */
+  @Builder
+  menuRow(title: string, subtitle: string, value: string, onTap: () => void) {
+    Row() {
+      Column({ space: 2 }) {
+        Text(title)
+          .fontSize(15)
+          .fontColor('#333333')
+        if (subtitle !== '') {
+          Text(subtitle)
+            .fontSize(12)
+            .fontColor('#999999')
+        }
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+
+      if (value !== '') {
+        Text(value)
+          .fontSize(13)
+          .fontColor('#2E7D32')
+      }
+      SymbolGlyph($r('sys.symbol.chevron_right'))
+        .fontSize(16)
+        .fontColor(['#CCCCCC'])
+        .margin({ left: 4 })
     }
     .width('100%')
     .padding(16)
-    .borderRadius(12)
-    .backgroundColor('#F7F8FA')
-    .alignItems(HorizontalAlign.Start)
+    .alignItems(VerticalAlign.Center)
+    .onClick(() => {
+      onTap();
+    })
   }
 
-  private applyFps(fps: number): void {
-    this.liveViewFps = fps;
-    this.conn.setLiveViewFps(fps).catch((e: Error): void => {
-      Logger.debug(TAG, '保存取景帧率失败: ' + e.message);
-    });
+  @Builder
+  menuDivider() {
+    Divider()
+      .color('#F0F0F0')
+      .margin({ left: 16 })
+  }
+
+  isOnline(): boolean {
+    return this.conn.state === ConnState.Ready || this.conn.state === ConnState.LiveViewActive;
+  }
+
+  isBusy(): boolean {
+    return this.conn.state === ConnState.Probing || this.conn.state === ConnState.Handshaking ||
+      this.conn.state === ConnState.Reconnecting;
+  }
+
+  batteryLine(): string {
+    if (this.conn.cameraInfo.batteryPercent >= 0) {
+      return this.conn.cameraInfo.model + ' · 电量 ' + this.conn.cameraInfo.batteryPercent + '%';
+    }
+    return this.conn.cameraInfo.model;
   }
 
   private applySkipRaw(isOn: boolean): void {
@@ -227,10 +249,5 @@ struct SettingsPage {
     this.logEnabled = isOn;
     Logger.setEnabled(isOn);
     AppSettings.putBool(getContext(this), AppSettings.KEY_LOG_ENABLED, isOn);
-  }
-
-  /** 调试用相机地址：提交/失焦时持久化（非法格式连接时被忽略，自动落回探测） */
-  private applyDebugAddr(): void {
-    AppSettings.putString(getContext(this), AppSettings.KEY_DEBUG_CAMERA_ADDR, this.debugAddr.trim());
   }
 }

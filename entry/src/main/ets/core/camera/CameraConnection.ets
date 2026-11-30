@@ -68,7 +68,8 @@ export class CameraConnection {
   private intentionalClose: boolean = false;
   private reconnecting: boolean = false;
   private keepAliveTimer: number = -1;
-  private prefFps: number = LiveViewFps.MID;
+  /** 取景帧率档位（@Trace：设置页签菜单行实时显示当前档位） */
+  @Trace prefFps: number = LiveViewFps.MID;
   /** 意外断线前处于取景：重连成功后自动恢复取景 */
   private resumeLiveViewAfterReconnect: boolean = false;
 

@@ -1,29 +1,19 @@
 {
   "routerMap": [
     {
-      "name": "ConnectWizard",
-      "pageSourceFile": "src/main/ets/pages/ConnectWizardPage.ets",
-      "buildFunction": "connectWizardBuilder"
-    },
-    {
       "name": "CameraInfo",
       "pageSourceFile": "src/main/ets/pages/CameraInfoPage.ets",
       "buildFunction": "cameraInfoBuilder"
     },
     {
-      "name": "RemoteControl",
-      "pageSourceFile": "src/main/ets/pages/RemoteControlPage.ets",
-      "buildFunction": "remoteControlBuilder"
+      "name": "ConnAddr",
+      "pageSourceFile": "src/main/ets/pages/ConnAddrPage.ets",
+      "buildFunction": "connAddrBuilder"
     },
     {
-      "name": "Gallery",
-      "pageSourceFile": "src/main/ets/pages/GalleryPage.ets",
-      "buildFunction": "galleryBuilder"
-    },
-    {
-      "name": "Settings",
-      "pageSourceFile": "src/main/ets/pages/SettingsPage.ets",
-      "buildFunction": "settingsBuilder"
+      "name": "LiveViewFps",
+      "pageSourceFile": "src/main/ets/pages/LiveViewFpsPage.ets",
+      "buildFunction": "liveViewFpsBuilder"
     },
     {
       "name": "About",

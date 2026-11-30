@@ -1,21 +1,19 @@
 import { CameraConnection } from '../core/camera/CameraConnection';
+import { ConnState } from '../model/CameraTypes';
+import { connStateLabel, FLOATING_BAR_CLEARANCE } from './ConnStateUi';
 
 /**
- * 连接向导页（docs/02 第 5 节路由表 ConnectWizard）：
+ * 连接向导页签（docs/02 第 5 节，页签 0 未连接态）：
  * 三步图文引导：相机菜单开启 Wi-Fi → 系统设置连接相机热点 → 返回应用自动探测连接。
+ * 连接成功后页签 0 由 Index 条件渲染切换为拍摄页签，无需本页跳转。
  */
-@Builder
-export function connectWizardBuilder() {
-  ConnectWizardPage()
-}
-
 @ComponentV2
-struct ConnectWizardPage {
+export struct WizardTab {
   conn: CameraConnection = CameraConnection.getInstance();
 
   build() {
-    NavDestination() {
-      Scroll() {
+    Scroll() {
+      Column() {
         Column({ space: 16 }) {
           this.stepItem('1', '在相机上开启 Wi-Fi',
             '尼康 Z 系列相机：菜单 → 设定 →「连接到智能设备」→ Wi-Fi 连接 → 开启。相机屏幕会显示网络名称（SSID）与密码。')
@@ -30,8 +28,8 @@ struct ConnectWizardPage {
             .backgroundColor('#2E7D32')
             .onClick(() => {
               this.conn.connect();
-              this.conn.navStack.pop();
             })
+          this.statusLine()
           Column({ space: 4 }) {
             Text('连接失败时请检查：')
               .fontSize(12)
@@ -46,14 +44,44 @@ struct ConnectWizardPage {
           .padding({ left: 4, right: 4 })
         }
         .width('100%')
-        .padding(16)
+        .constraintSize({ maxWidth: 560 })
+        .padding({ left: 16, right: 16, top: 16, bottom: FLOATING_BAR_CLEARANCE })
       }
       .width('100%')
-      .height('100%')
-      .align(Alignment.Top)
-      .scrollBar(BarState.Off)
+      .alignItems(HorizontalAlign.Center)
     }
-    .title('连接向导')
+    .width('100%')
+    .height('100%')
+    .align(Alignment.Top)
+    .scrollBar(BarState.Off)
+  }
+
+  /** 连接状态轻量行：忙态显示进度与文案，异常显示原因（成功后本页签整体切走） */
+  @Builder
+  statusLine() {
+    if (this.isBusy() || this.conn.stateReason !== '' || this.conn.state === ConnState.Error) {
+      Row({ space: 8 }) {
+        if (this.isBusy()) {
+          LoadingProgress()
+            .width(20)
+            .height(20)
+            .color('#2E7D32')
+        }
+        Text(connStateLabel(this.conn.state) + (this.conn.stateReason !== '' ? '：' + this.conn.stateReason : ''))
+          .fontSize(13)
+          .fontColor(this.conn.state === ConnState.Error ? '#C62828' : '#666666')
+          .layoutWeight(1)
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+    }
+  }
+
+  isBusy(): boolean {
+    return this.conn.state === ConnState.Probing || this.conn.state === ConnState.Handshaking ||
+      this.conn.state === ConnState.Reconnecting;
   }
 
   @Builder

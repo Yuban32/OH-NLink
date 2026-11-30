@@ -1,11 +1,12 @@
-import { display } from '@kit.ArkUI';
+import { display, mediaquery } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
 import { CameraConnection } from '../core/camera/CameraConnection';
 import { AppSettings } from '../core/util/AppSettings';
 import { DownloadState, ObjectItem } from '../model/CameraTypes';
 import { Logger } from '../core/util/Logger';
+import { FLOATING_BAR_CLEARANCE } from './ConnStateUi';
 
-const TAG: string = 'GalleryPage';
+const TAG: string = 'GalleryTab';
 const TOAST_DURATION_MS: number = 2000;
 
 /** LazyForEach 数据源（影库条目只读包装，重载时整体 onDataReloaded） */
@@ -46,19 +47,14 @@ class GalleryDataSource implements IDataSource {
 }
 
 /**
- * 影库页（docs/02 第 5 节路由表 Gallery）：
+ * 影库页签（docs/02 第 5 节，页签 1）：
  * - 缩略图网格（LazyForEach + IDataSource + 串行取图队列，防并发打满 PTP 通道）
  * - 多选批量下载（串行队列，进度写入条目，失败跳过继续）
  * - 单张大图预览（下载原图到 cacheDir → 解码 → 全屏查看）
- * - 列数随宽度断点 3/4/6（docs/02 第 5 节平板适配）
+ * - 列数随宽度断点 3/4/6，横竖屏旋转时经 mediaquery 监听重算
  */
-@Builder
-export function galleryBuilder() {
-  GalleryPage()
-}
-
 @ComponentV2
-struct GalleryPage {
+export struct GalleryTab {
   conn: CameraConnection = CameraConnection.getInstance();
   dataSource: GalleryDataSource = new GalleryDataSource();
   @Local loading: boolean = false;
@@ -76,12 +72,24 @@ struct GalleryPage {
   private batchQueue: Array<ObjectItem> = [];
   private batchRunning: boolean = false;
   private skipRawOnBatch: boolean = false;
+  private orientationListener: mediaquery.MediaQueryListener =
+    mediaquery.matchMediaSync('(orientation: landscape)');
+
+  private readonly onOrientationChange = (result: mediaquery.MediaQueryResult): void => {
+    this.columnsTemplate = GalleryTab.buildColumns();
+  };
 
   aboutToAppear(): void {
-    this.columnsTemplate = GalleryPage.buildColumns();
+    this.columnsTemplate = GalleryTab.buildColumns();
+    this.orientationListener.on('change', this.onOrientationChange);
+    this.loadSkipRawPref();
+    if (this.itemCount === 0) {
+      this.loadList();
+    }
   }
 
   aboutToDisappear(): void {
+    this.orientationListener.off('change', this.onOrientationChange);
     if (this.toastTimer !== -1) {
       clearTimeout(this.toastTimer);
       this.toastTimer = -1;
@@ -97,45 +105,36 @@ struct GalleryPage {
   }
 
   build() {
-    NavDestination() {
-      Stack() {
-        Column() {
-          this.toolbarRow()
-          this.gridOrState()
-        }
-        .width('100%')
-        .height('100%')
-
-        // 大图预览遮罩
-        if (this.previewItem !== undefined) {
-          this.previewOverlay()
-        }
-
-        // 轻提示
-        if (this.toastMsg !== '') {
-          Text(this.toastMsg)
-            .fontSize(13)
-            .fontColor('#FFFFFF')
-            .backgroundColor('#CC000000')
-            .padding({ left: 16, right: 16, top: 8, bottom: 8 })
-            .borderRadius(16)
-            .margin({ bottom: 32 })
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .constraintSize({ maxWidth: '80%' })
-            .align(Alignment.Bottom)
-        }
+    Stack() {
+      Column() {
+        this.toolbarRow()
+        this.gridOrState()
       }
       .width('100%')
       .height('100%')
-    }
-    .title('影库')
-    .onShown(() => {
-      this.loadSkipRawPref();
-      if (this.itemCount === 0) {
-        this.loadList();
+
+      // 大图预览遮罩
+      if (this.previewItem !== undefined) {
+        this.previewOverlay()
       }
-    })
+
+      // 轻提示
+      if (this.toastMsg !== '') {
+        Text(this.toastMsg)
+          .fontSize(13)
+          .fontColor('#FFFFFF')
+          .backgroundColor('#CC000000')
+          .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+          .borderRadius(16)
+          .margin({ bottom: FLOATING_BAR_CLEARANCE })
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ maxWidth: '80%' })
+          .align(Alignment.Bottom)
+      }
+    }
+    .width('100%')
+    .height('100%')
   }
 
   @Builder
@@ -244,6 +243,7 @@ struct GalleryPage {
       .cachedCount(6)
       .layoutWeight(1)
       .width('100%')
+      .padding({ bottom: FLOATING_BAR_CLEARANCE })
     }
   }
 
@@ -593,7 +593,7 @@ struct GalleryPage {
     }
   }
 
-  // ---- 断点列数（3 / 4 / 6） ----
+  // ---- 断点列数（3 / 4 / 6，横竖屏旋转经 mediaquery 触发重算） ----
 
   private static buildColumns(): string {
     let widthVp = 360;
