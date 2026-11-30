@@ -94,6 +94,7 @@ struct Index {
 
   /** 离开拍摄页签时停止取景流；进入页签 0 的开流由 ShootTab（isTabActive 监听）负责 */
   private onTabChanged(index: number): void {
+    Logger.debug(TAG, '页签切换: ' + this.currentIndex + ' -> ' + index + '（状态 ' + this.conn.state + '）');
     if (index !== 0 && this.currentIndex === 0) {
       if (this.conn.state === ConnState.LiveViewActive) {
         this.conn.stopLiveView().catch((e: Error): void => {

@@ -17,6 +17,12 @@ function formatBytes(bytes: number): string {
   return (bytes / 1024).toFixed(0) + ' KB';
 }
 
+/** 信息行规格（@Builder 按引用传参：@Trace 值变化可刷新，多参数/按值不刷新） */
+interface InfoRowSpec {
+  label: string;
+  value: string;
+}
+
 /**
  * 相机信息页（docs/02 第 5 节路由表 CameraInfo）：
  * 基本信息（GetDeviceInfo）、电池与存储（运行时属性读取）、连接能力概览。
@@ -80,13 +86,13 @@ struct CameraInfoPage {
   }
 
   @Builder
-  infoRow(label: string, value: string) {
+  infoRow($$: InfoRowSpec) {
     Row() {
-      Text(label)
+      Text($$.label)
         .fontSize(14)
         .fontColor('#888888')
         .layoutWeight(1)
-      Text(value)
+      Text($$.value)
         .fontSize(14)
         .fontColor('#333333')
         .textAlign(TextAlign.End)
@@ -103,10 +109,10 @@ struct CameraInfoPage {
         .fontWeight(FontWeight.Medium)
         .fontColor('#333333')
         .alignSelf(ItemAlign.Start)
-      this.infoRow('厂商', this.conn.cameraInfo.manufacturer)
-      this.infoRow('型号', this.conn.cameraInfo.model)
-      this.infoRow('固件版本', this.conn.cameraInfo.deviceVersion)
-      this.infoRow('序列号', this.conn.cameraInfo.serialNumber)
+      this.infoRow({ label: '厂商', value: this.conn.cameraInfo.manufacturer })
+      this.infoRow({ label: '型号', value: this.conn.cameraInfo.model })
+      this.infoRow({ label: '固件版本', value: this.conn.cameraInfo.deviceVersion })
+      this.infoRow({ label: '序列号', value: this.conn.cameraInfo.serialNumber })
     }
     .width('100%')
     .padding(16)
@@ -124,12 +130,12 @@ struct CameraInfoPage {
         .fontColor('#333333')
         .alignSelf(ItemAlign.Start)
       if (this.conn.cameraInfo.batteryPercent >= 0) {
-        this.infoRow('电量', this.conn.cameraInfo.batteryPercent + '%')
+        this.infoRow({ label: '电量', value: this.conn.cameraInfo.batteryPercent + '%' })
       } else {
-        this.infoRow('电量', '--')
+        this.infoRow({ label: '电量', value: '--' })
       }
-      this.infoRow('存储剩余', formatBytes(this.conn.cameraInfo.storageFree))
-      this.infoRow('存储总容量', formatBytes(this.conn.cameraInfo.storageTotal))
+      this.infoRow({ label: '存储剩余', value: formatBytes(this.conn.cameraInfo.storageFree) })
+      this.infoRow({ label: '存储总容量', value: formatBytes(this.conn.cameraInfo.storageTotal) })
     }
     .width('100%')
     .padding(16)
@@ -146,8 +152,8 @@ struct CameraInfoPage {
         .fontWeight(FontWeight.Medium)
         .fontColor('#333333')
         .alignSelf(ItemAlign.Start)
-      this.infoRow('支持操作码', this.conn.cameraInfo.operationsSupported.length + ' 项')
-      this.infoRow('支持属性', this.conn.cameraInfo.propsSupported.length + ' 项')
+      this.infoRow({ label: '支持操作码', value: this.conn.cameraInfo.operationsSupported.length + ' 项' })
+      this.infoRow({ label: '支持属性', value: this.conn.cameraInfo.propsSupported.length + ' 项' })
     }
     .width('100%')
     .padding(16)

@@ -118,9 +118,7 @@ export struct SettingsTab {
         this.conn.navStack.pushPathByName('ConnAddr', '');
       })
       this.menuDivider()
-      this.menuRow('取景帧率', '取景流畅度与耗电', fpsLabel(this.conn.prefFps), (): void => {
-        this.conn.navStack.pushPathByName('LiveViewFps', '');
-      })
+      this.fpsMenuRow()
       this.menuDivider()
       this.menuRow('关于镜桥', '版本与协议说明', '', (): void => {
         this.conn.navStack.pushPathByName('About', '');
@@ -129,6 +127,40 @@ export struct SettingsTab {
     .width('100%')
     .borderRadius(12)
     .backgroundColor('#F7F8FA')
+  }
+
+  /**
+   * 取景帧率行：右侧当前档位必须直读 @Trace（多参数 @Builder 传参按值捕获不刷新，
+   * 返回本页时档位变更不会重算，见 docs/03 §7 记录 #11）
+   */
+  @Builder
+  fpsMenuRow() {
+    Row() {
+      Column({ space: 2 }) {
+        Text('取景帧率')
+          .fontSize(15)
+          .fontColor('#333333')
+        Text('取景流畅度与耗电')
+          .fontSize(12)
+          .fontColor('#999999')
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+
+      Text(fpsLabel(this.conn.prefFps))
+        .fontSize(13)
+        .fontColor('#2E7D32')
+      SymbolGlyph($r('sys.symbol.chevron_right'))
+        .fontSize(16)
+        .fontColor(['#CCCCCC'])
+        .margin({ left: 4 })
+    }
+    .width('100%')
+    .padding(16)
+    .alignItems(VerticalAlign.Center)
+    .onClick(() => {
+      this.conn.navStack.pushPathByName('LiveViewFps', '');
+    })
   }
 
   /** 内联开关分组：跳过 RAW 下载 / 调试日志 */

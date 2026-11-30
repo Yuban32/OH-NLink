@@ -108,6 +108,7 @@ export struct ShootTab {
 
   aboutToAppear(): void {
     // 注意：CameraConnection 事件监听为单槽位，页面存活期间注册，销毁时注销
+    Logger.debug(TAG, 'ShootTab 挂载，isTabActive=' + this.isTabActive + '，状态 ' + this.conn.state);
     this.conn.registerCameraEventListener(this.onCameraEvent);
     this.isLandscape = this.orientationListener.matches;
     this.orientationListener.on('change', this.onOrientationChange);
@@ -118,6 +119,7 @@ export struct ShootTab {
   }
 
   aboutToDisappear(): void {
+    Logger.debug(TAG, 'ShootTab 卸载，状态 ' + this.conn.state);
     this.conn.unregisterCameraEventListener(this.onCameraEvent);
     this.orientationListener.off('change', this.onOrientationChange);
     if (this.toastTimer !== -1) {
@@ -130,6 +132,7 @@ export struct ShootTab {
   /** 页签激活状态变化：激活开流（Ready 时），失活停流 */
   @Monitor('isTabActive')
   onTabActiveChange(monitor: IMonitor): void {
+    Logger.debug(TAG, 'isTabActive 变化: ' + this.isTabActive + '，状态 ' + this.conn.state);
     if (this.isTabActive) {
       this.refreshProps();
       this.tryStartLiveView();
@@ -397,8 +400,10 @@ export struct ShootTab {
   /** Ready 即自动开流（尼康不广播取景操作码属常态，不做 hasOp 门控，由响应码判定） */
   private tryStartLiveView(): void {
     if (this.conn.state !== ConnState.Ready) {
+      Logger.debug(TAG, 'tryStartLiveView 跳过：状态 ' + this.conn.state);
       return;
     }
+    Logger.debug(TAG, 'tryStartLiveView 调用 0x9201');
     this.conn.startLiveView().catch((e: Error): void => {
       this.showToast('开启取景失败: ' + e.message);
     });
@@ -408,6 +413,7 @@ export struct ShootTab {
     if (this.conn.state !== ConnState.LiveViewActive) {
       return;
     }
+    Logger.debug(TAG, 'safeStopLiveView 调用 0x9202');
     this.conn.stopLiveView().catch((e: Error): void => {
       Logger.debug(TAG, '停止取景失败: ' + e.message);
     });

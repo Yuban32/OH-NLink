@@ -239,3 +239,14 @@ EV 等尼康私有属性：真机验证 GetDeviceInfo 的 DevicePropsSupported �
 - **UI 验证方法论（verify_ui 不可用后）**：agent 内置 UI 工具对真实布局的匹配度不足（报告与 dumpLayout/像素证据矛盾），本矩阵全部改手工 `hdc` 验证——`uitest dumpLayout` 组件树（**语义：`origBounds`=真实布局矩形，`bounds`=被状态栏等避让区裁剪后的可见矩形**，如全屏期 BackButton origBounds `[56,28]` vs bounds `[56,137]`）+ 自写 PowerShell 像素扫描（按行统计非白像素与 xRange，定位内容起始行/色带高度）+ `uinput -T -c x y` 点击 / `-K -d 2 -u 2` 返回。**坑：`.ps1` 必须 ASCII-only**（UTF-8 中文注释被 PS5.1 按 GBK 误读导致脚本语法损坏）；hilog 设备侧 `hdc shell "hilog -x | grep -aE '…'"` 比 PC 落盘再过滤可靠（PC 侧 `hdc shell >` 输出为 UTF-16LE）。
 - **关键几何（竖屏 1280×2832、vpr 3.5 供复测）**：状态栏 0-136px；修复后胶囊 `[206,2440][1074,2636]`（内容底 2734−28vp 边距）；tab 点击中心 y≈2538，tab0/1/2 中心 x≈351/640/929；可滚动内容底部预留 `FLOATING_BAR_CLEARANCE`=96vp（实际需要 ~84vp，留有余量）。
 
+### 记录 #11：`@Builder` 多参数传参不刷新（取景帧率档位值陈旧 bug）+ 页签自主切换异常插桩（2026-11-30，模拟器 + mock_v3.2）
+
+- **现象**：设置→取景帧率子页选择 24fps 返回设置页，行值仍显示旧档位（如"标准 15fps"）。
+- **根因：`@Builder` 多参数按值捕获**（skill 规则表 16）：`menuRow(title, subtitle, value, onTap)` 4 参数形式在**首次渲染时把 `value` 拷贝为形参**，此后 `conn.prefFps @Trace` 变化只会触发组件重建，但重建时传入的仍是组件树持有的旧拷贝来源——多参数 @Builder 不建立响应式依赖，`fpsLabel(this.conn.prefFps)` 的叶子直读写在**调用方求值处**（@Builder 体内，参数已固化），故不刷新。对照实证：`connCard` 直接在 @Builder 体内叶子直读 `@Trace` 字段（回归 #9 验证过"未连接"正常出现）→ 直读模式响应式成立，问题锁定在参数传递形式。
+- **修复两处（不同模式，按场景选择）**：
+  - `SettingsPage.ets` 取景帧率行：拆出**专用 `fpsMenuRow()` @Builder**，体内直读 `fpsLabel(this.conn.prefFps)`（叶子直读模式，与本 app 已验证的 connCard 一致，用户报告路径用最保险方案）；
+  - `CameraInfoPage.ets` `infoRow`：改**按引用单对象传递**——`interface InfoRowSpec { label: string; value: string }` + 形参 `$$: InfoRowSpec` + 调用处对象字面量（规则 16 合规形态；CameraInfoModel 全 `@Trace` 字段、keepalive `refreshTask` 会回写 battery/storage，页面存活时必须响应式）。**接口类型必须显式声明**（`$$: { label: string }` 匿名类型报 10605040）。
+- **验证闭环（模拟器 + mock_v3.2）**：前向 24→15 ✓（行值"标准 15fps"+ hilog `实测上屏帧率: 14.8 fps（档位 15）`）；反向 15→24 ✓（行值"流畅 24fps"+ 实测 `21.4 fps（档位 24）`，mock 生成上限）；冷启动持久化档位正确恢复（`loadRuntimePrefs`）。全库 @Builder 审计：`stepItem`/`textCard` 参数静态无碍；`paramsItems` 为 ForEach 数据驱动无碍。
+- **插桩（为排查页签自主切换异常）**：上一测试会话观察到 app 在无输入时自主切回 tab0（状态 4↔5 振荡 9 次、间隔 0.5-12s，之后 60-90s 周期复发），干扰反向验证。已加 5 处 `Logger.debug`：`Index.onTabChanged`（页签切换含前后 index+状态）、`ShootTab` 挂载/卸载（区分条件分支重挂载）、`@Monitor('isTabActive')` 进入（区分 @Monitor 与 aboutToAppear 触发）、`tryStartLiveView`/`safeStopLiveView` 调用点（0x9201/0x9202 归因）。**干净会话复测：设置页空闲 ~7 分钟 + fps 子页 push/pop + 完整页签切换序列，零翻转、日志流与预期代码路径逐行吻合**——异常未复现（旧会话特殊条件：长时间运行+多轮部署连接+密集注入），插桩保留，复现时可从日志直接定位触发源。
+- **hilog 采集坑补充**：设备缓冲会被 LV 运行期 0x9203 调试洪流（~15 行/s）数分钟轮转掉，窗口转瞬即逝；LV 停止后缓冲可保留全部窗口。PC 侧流式落盘（`Start-Job` + `hdc shell "hilog -x" | Out-File`）可行但作业可能提前断流（本次 ~74s），**复现实验优先在 LV 停止状态下进行**（设置页空闲），设备侧窄 grep 兜底。
+
