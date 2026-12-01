@@ -65,7 +65,7 @@ function hexList(values: Array<number>): string {
   return parts.join(',');
 }
 
-/** PTP 标准对焦模式枚举（1=手动/2=自动/3=微距自动）；尼康私有值段（≥0x8000，真机上报 0x8012）无公开映射，十六进制兜底待下次真机标定（docs/03） */
+/** 对焦模式文本：PTP 标准（1=手动/2=自动/3=微距自动）+ 尼康私有段 0x8010/0x8011/0x8012（AF-S/AF-C/AF-A；真机 Z50II 上报 0x8012，BUG5-7） */
 function focusModeTextOf(value: number): string {
   switch (value) {
     case 1:
@@ -74,12 +74,21 @@ function focusModeTextOf(value: number): string {
       return '自动对焦';
     case 3:
       return '微距自动';
+    case 0x8010:
+      return 'AF-S';
+    case 0x8011:
+      return 'AF-C';
+    case 0x8012:
+      return 'AF-A';
     default:
       return hexOf(value);
   }
 }
 
-/** PTP 标准白平衡枚举（1=手动/2=自动/3=单次自动/4=日光/5=荧光灯/6=白炽灯/7=闪光灯/8=阴天/9=阴影）；真机 Z50II 上报 2=自动（docs/03） */
+/**
+ * 白平衡文本：PTP 标准枚举 + 尼康私有段（对齐 gphoto2 ptp.h PTP_NIKON_WB_* 0x8010-0x8018），
+ * 文案对齐尼康 Z 系中文菜单（Daylight=晴天、Shade=背阴，BUG8）；真机 Z50II 标准段上报 2=自动
+ */
 function whiteBalanceTextOf(value: number): string {
   switch (value) {
     case 1:
@@ -89,7 +98,7 @@ function whiteBalanceTextOf(value: number): string {
     case 3:
       return '单次自动';
     case 4:
-      return '日光';
+      return '晴天';
     case 5:
       return '荧光灯';
     case 6:
@@ -99,7 +108,25 @@ function whiteBalanceTextOf(value: number): string {
     case 8:
       return '阴天';
     case 9:
-      return '阴影';
+      return '背阴';
+    case 0x8010:
+      return '自动';
+    case 0x8011:
+      return '白炽灯';
+    case 0x8012:
+      return '荧光灯';
+    case 0x8013:
+      return '晴天';
+    case 0x8014:
+      return '闪光灯';
+    case 0x8015:
+      return '阴天';
+    case 0x8016:
+      return '背阴';
+    case 0x8017:
+      return '选择色温';
+    case 0x8018:
+      return '手动预设';
     default:
       return hexOf(value);
   }
@@ -840,6 +867,7 @@ export struct ShootTab {
     });
     client.getProp(PtpPropCode.FOCUS_MODE).then((desc: PropDescParsed): void => {
       Logger.debug(TAG, '对焦模式 desc: current=' + hexOf(desc.currentValue) + ' enum=[' + hexList(desc.enumValues) + ']');
+      Logger.debug(TAG, '对焦 desc: current=' + desc.currentValue + ' enum=[' + desc.enumValues.join(',') + ']');
       this.conn.cameraInfo.focusModeText = this.propTextOf(PtpPropCode.FOCUS_MODE, desc);
     }).catch((e: Error): void => {
       Logger.debug(TAG, '查询对焦模式失败: ' + Logger.errText(e));
@@ -875,7 +903,7 @@ export struct ShootTab {
     return desc.currentValue.toString();
   }
 
-  /** 焦段文本：STR 取 currentString（空置 '--'）；数值按整数 mm 直显（0x5008 单位约定待真机标定，docs/03） */
+  /** 焦段文本：STR 取 currentString（空置 '--'）；数值单位 0.01mm（真机 Z50II 16-50 套头实测 1600=16mm，BUG4），÷100 一位小数显示 */
   private focalLengthTextOf(desc: PropDescParsed): string {
     if (desc.isString) {
       const text: string = desc.currentString.trim();
@@ -884,7 +912,8 @@ export struct ShootTab {
     if (desc.currentValue <= 0) {
       return '--';
     }
-    return desc.currentValue + 'mm';
+    const mm: number = desc.currentValue / 100;
+    return Math.round(mm * 10) / 10 + 'mm';
   }
 
   /** 电量图标分档映射（battery_5..100percent 十档；未知/越界回落 battery） */
