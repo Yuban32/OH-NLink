@@ -1,6 +1,7 @@
 import { CameraConnection } from '../core/camera/CameraConnection';
 import { AppSettings } from '../core/util/AppSettings';
 import { Logger } from '../core/util/Logger';
+import { PhotoSaver, SaveDir } from '../core/util/PhotoSaver';
 import { ConnState } from '../model/CameraTypes';
 import { connStateLabel, fpsLabel, previewQualityLabel, stateColor } from './ConnStateUi';
 
@@ -24,6 +25,7 @@ export struct SettingsPage {
   navPathStack: NavPathStack = new NavPathStack();
   @Local skipRaw: boolean = false;
   @Local logEnabled: boolean = true;
+  @Local saveDirName: string = '';
 
   aboutToAppear(): void {
     this.logEnabled = Logger.isEnabled();
@@ -35,6 +37,9 @@ export struct SettingsPage {
     AppSettings.getBool(ctx, AppSettings.KEY_SKIP_RAW, false).then((v: boolean): void => {
       this.skipRaw = v;
     });
+    AppSettings.getString(ctx, AppSettings.KEY_SAVE_DIR_NAME, '').then((v: string): void => {
+      this.saveDirName = v;
+    });
   }
 
   build() {
@@ -44,7 +49,7 @@ export struct SettingsPage {
           Column({ space: 16 }) {
             this.connCard()
             this.menuCard()
-            this.downloadLocationCard()
+            this.saveLocationCard()
             this.toggleCard()
             Text('设置即时生效并保存在本机')
               .fontSize(12)
@@ -225,30 +230,56 @@ export struct SettingsPage {
     })
   }
 
-  /** 图片下载位置只读展示卡（HarmonyOS 图库路径由系统管理，不支持自定义） */
+  /**
+   * 文件保存位置卡：照片/视频（含 RAW）保存目录，点击（重）选。
+   * 目录授权为临时授权（应用/设备重启后失效），失效后首次保存会自动重新弹出选择器。
+   */
   @Builder
-  downloadLocationCard() {
+  saveLocationCard() {
     Row() {
       Column({ space: 2 }) {
-        Text('图片下载位置')
+        Text('文件保存位置')
           .fontSize(15)
           .fontColor('#333333')
-        Text('HarmonyOS 图库路径由系统统一管理，暂不支持自定义')
+        Text(this.saveDirName === '' ? '保存照片/视频（含 RAW）的目录，点击选择' : this.saveDirName)
           .fontSize(12)
           .fontColor('#999999')
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
 
-      Text('系统图库')
+      Text(this.saveDirName === '' ? '未设置' : '更换')
         .fontSize(13)
         .fontColor('#666666')
+      SymbolGlyph($r('sys.symbol.chevron_right'))
+        .fontSize(16)
+        .fontColor(['#CCCCCC'])
+        .margin({ left: 4 })
     }
     .width('100%')
     .padding(16)
     .alignItems(VerticalAlign.Center)
     .borderRadius(12)
     .backgroundColor('#F7F8FA')
+    .onClick(() => {
+      this.repickSaveDir();
+    })
+  }
+
+  /** （重）选保存目录：取消保持原设置；选定后立即持久化（同会话后续保存免重选） */
+  private async repickSaveDir(): Promise<void> {
+    try {
+      const dir: SaveDir | undefined = await PhotoSaver.pickSaveDir(getContext(this));
+      if (dir === undefined) {
+        return;
+      }
+      this.saveDirName = dir.name;
+      await PhotoSaver.putSaveDir(getContext(this), dir);
+    } catch (e) {
+      Logger.debug(TAG, '选择保存目录失败: ' + Logger.errText(e));
+    }
   }
 
   /** 内联开关分组：跳过 RAW 下载 / 调试日志 */

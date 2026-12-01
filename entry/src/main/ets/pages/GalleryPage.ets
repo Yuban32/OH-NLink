@@ -497,7 +497,7 @@ export struct GalleryPage {
     });
   }
 
-  /** 本批队列耗尽：收集到的就绪路径经系统确认弹窗批量保存到图库 */
+  /** 本批队列耗尽：收集到的就绪路径批量复制到保存目录（含 NEF，BUG9） */
   private finishBatch(): void {
     if (this.batchDonePaths.length === 0) {
       this.showToast('批量下载结束（部分失败）');
@@ -505,14 +505,14 @@ export struct GalleryPage {
     }
     const paths: Array<string> = this.batchDonePaths;
     this.batchDonePaths = [];
-    this.saveBatchToGallery(paths);
+    this.saveBatchToFiles(paths);
   }
 
-  private async saveBatchToGallery(paths: Array<string>): Promise<void> {
+  private async saveBatchToFiles(paths: Array<string>): Promise<void> {
     try {
-      const outcome: PhotoSaveOutcome = await PhotoSaver.saveToGallery(getContext(this), paths);
+      const outcome: PhotoSaveOutcome = await PhotoSaver.saveToFiles(getContext(this), paths);
       if (outcome.savedPaths.length > 0) {
-        // 已保存的临时文件清理；拒收项与被拒批次保留缓存
+        // 已复制的临时文件清理；失败项保留缓存
         for (const p of outcome.savedPaths) {
           try {
             fileIo.unlinkSync(p);
@@ -520,19 +520,18 @@ export struct GalleryPage {
             Logger.debug(TAG, '删除已保存临时文件忽略');
           }
         }
+        let msg: string = '已保存 ' + outcome.savedPaths.length + ' 项到「' + outcome.savedDirName + '」';
         if (outcome.failedCount > 0) {
-          this.showToast('已保存 ' + outcome.savedPaths.length + ' 项，' + outcome.failedCount +
-            ' 项格式图库不支持（保留在应用缓存）');
-        } else {
-          this.showToast('已保存到系统图库 ' + outcome.savedPaths.length + ' 项');
+          msg += '，' + outcome.failedCount + ' 项失败（保留在应用缓存）';
         }
-      } else if (outcome.userDenied) {
+        this.showToast(msg);
+      } else if (outcome.savedDirName === '' && outcome.failedCount === 0) {
         this.showToast('已取消保存，文件保留在应用缓存');
       } else {
-        this.showToast('保存失败：格式图库暂不支持（文件保留在应用缓存）');
+        this.showToast('保存失败，文件保留在应用缓存');
       }
     } catch (e) {
-      this.showToast('保存到图库失败: ' + Logger.errText(e));
+      this.showToast('保存失败: ' + Logger.errText(e));
     }
   }
 

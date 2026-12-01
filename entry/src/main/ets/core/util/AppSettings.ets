@@ -14,6 +14,8 @@ export class AppSettings {
   static readonly KEY_SKIP_RAW: string = 'skip_raw';
   static readonly KEY_DEBUG_CAMERA_ADDR: string = 'debug_camera_addr';
   static readonly KEY_PREVIEW_QUALITY: string = 'preview_quality';
+  static readonly KEY_SAVE_DIR_URI: string = 'save_dir_uri';
+  static readonly KEY_SAVE_DIR_NAME: string = 'save_dir_name';
 
   static async getNumber(context: common.Context, key: string, def: number): Promise<number> {
     try {

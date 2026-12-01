@@ -212,8 +212,8 @@ export struct PhotoPreviewPage {
   }
 
   /**
-   * 底部操作条：居中「查看原图」（黑色半透明胶囊）+ 右下角 ↓ 单张保存（同款圆形）。
-   * 两按钮均要求当前页为图片（RAW/视频占位页隐藏）；条本体不拦截图像区手势。
+   * 底部操作条：居中「查看原图」（黑色半透明胶囊，仅 JPEG）+ 右下角 ↓ 单张保存
+   * （JPEG/RAW 均可，复制原文件到保存目录；视频暂不支持）。条本体不拦截图像区手势。
    */
   @Builder
   bottomBar() {
@@ -552,7 +552,8 @@ export struct PhotoPreviewPage {
 
   private showSaveButton(): boolean {
     const item = this.currentItem();
-    return item !== undefined && item.isImage;
+    // RAW 无预览但可保存到文件（复制原文件，BUG9）
+    return item !== undefined && (item.isImage || item.isRaw);
   }
 
   private onSaveTap(): void {
@@ -561,7 +562,7 @@ export struct PhotoPreviewPage {
     }
     const item = this.currentItem();
     const gallery = this.conn.gallery;
-    if (item === undefined || !item.isImage) {
+    if (item === undefined || (!item.isImage && !item.isRaw)) {
       return;
     }
     if (gallery === undefined) {
@@ -572,7 +573,7 @@ export struct PhotoPreviewPage {
     this.saveSingle(item, gallery);
   }
 
-  /** 单张保存：缓存已有原文件直接复用（中/高/原图档预览即原图），否则先下载原图再经系统弹窗保存 */
+  /** 单张保存（含 RAW）：缓存已有完整原文件直接复用，否则先下载原图，再复制到保存目录 */
   private async saveSingle(item: ObjectItem, gallery: ObjectStore): Promise<void> {
     try {
       const ctx = getContext(this);
@@ -585,18 +586,18 @@ export struct PhotoPreviewPage {
         }
         await gallery.download(item, ctx.cacheDir);
       }
-      const outcome: PhotoSaveOutcome = await PhotoSaver.saveToGallery(ctx, [path]);
+      const outcome: PhotoSaveOutcome = await PhotoSaver.saveToFiles(ctx, [path]);
       if (outcome.savedPaths.length > 0) {
         try {
           fileIo.unlinkSync(path);
         } catch (e) {
           Logger.debug(TAG, '删除已保存临时文件忽略');
         }
-        this.showToast('已保存到系统图库');
-      } else if (outcome.userDenied) {
+        this.showToast('已保存到「' + outcome.savedDirName + '」');
+      } else if (outcome.savedDirName === '' && outcome.failedCount === 0) {
         this.showToast('已取消保存');
       } else {
-        this.showToast('保存失败：该格式图库暂不支持');
+        this.showToast('保存失败，文件保留在应用缓存');
       }
     } catch (e) {
       this.showToast('保存失败: ' + Logger.errText(e));
@@ -718,7 +719,7 @@ struct PreviewItemView {
     .height('100%')
   }
 
-  /** RAW/视频占位卡：不发起下载，底部操作条由父页隐藏 */
+  /** RAW/视频占位卡：不发起解码；RAW 仍可经右下角保存按钮复制原文件 */
   @Builder
   unsupportedCard() {
     Column({ space: 10 }) {
@@ -731,7 +732,7 @@ struct PreviewItemView {
       Text(fmtSize(this.item.size))
         .fontSize(12)
         .fontColor('#999999')
-      Text('RAW/视频格式暂不支持预览，可下载后查看')
+      Text(this.item.isRaw ? 'NEF(RAW) 不支持预览，可保存后查看' : '视频格式暂不支持预览')
         .fontSize(12)
         .fontColor('#999999')
     }
