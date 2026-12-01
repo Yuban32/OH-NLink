@@ -9,6 +9,7 @@ import { PtpEventCode, PtpPropCode } from '../core/ptp/PtpConstants';
 import { PtpEvent } from '../core/ptp/PtpSession';
 import { ConnState, ObjectItem, PropValue } from '../model/CameraTypes';
 import { Logger } from '../core/util/Logger';
+import { ShutterTable } from '../core/util/ShutterTable';
 
 const TAG: string = 'ShootTab';
 const TOAST_DURATION_MS: number = 2000;
@@ -30,14 +31,9 @@ function formatPropValue(code: number, value: number, text: string, isString: bo
       return 'f/' + (value / 100).toFixed(1);
     case PtpPropCode.EXPOSURE_TIME:
       // ExposureTime 单位 0.1ms（记录 #1 USB 实测：333=1/30s）；
-      // 旧公式误用 100000（10 倍偏差），1/30s 会被显示成 1/300
-      if (value <= 0) {
-        return '--';
-      }
-      if (value >= 10000) {
-        return (value / 10000).toFixed(1) + 's';
-      }
-      return '1/' + Math.round(10000 / value);
+      // 标称档吸附：1/3200 档实测 3（0.30ms）直除会显示 1/3333（BUG2），
+      // 改经 ShutterTable 按尼康 1/3 档阶梯吸附显示标称值
+      return ShutterTable.format(value * 0.1);
     case PtpPropCode.EXPOSURE_INDEX:
       if (value <= 0) {
         return '--';
@@ -809,6 +805,10 @@ export struct ShootTab {
         if (pv.code === PtpPropCode.EXPOSURE_INDEX) {
           // Auto ISO 时相机仅报基础值（真机 ISO 100 固定，docs/03 记录 #2）：留枚举日志待下次真机标定 Auto 检测
           Logger.debug(TAG, 'ISO desc: current=' + desc.currentValue + ' enum=[' + desc.enumValues.join(',') + ']');
+        }
+        if (pv.code === PtpPropCode.EXPOSURE_TIME) {
+          // 快门原始值日志（0.1ms 单位）：真机校准标称吸附表用（BUG2）
+          Logger.debug(TAG, '快门 desc: current=' + desc.currentValue + ' enum=[' + desc.enumValues.join(',') + ']');
         }
         pv.display = formatPropValue(pv.code, desc.currentValue, desc.currentString, desc.isString);
       } catch (e) {
