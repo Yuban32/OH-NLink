@@ -53,6 +53,7 @@ export class PtpResponseCode {
   static readonly INVALID_PARAMETER: number = 0x2013;
   static readonly NO_THUMBNAIL: number = 0x2017;
   static readonly ACCESS_DENIED: number = 0x2005;
+  static readonly PARAMETER_NOT_SUPPORTED: number = 0x2006;
   static readonly DEVICE_BUSY: number = 0x2019;
   static readonly SESSION_ALREADY_OPEN: number = 0x201E;
   static readonly SELF_TEST_FAILED: number = 0x2020;
@@ -120,6 +121,8 @@ export function responseCodeText(code: number): string {
       return '会话未打开';
     case PtpResponseCode.ACCESS_DENIED:
       return '相机拒绝访问（当前模式可能不支持该操作）';
+    case PtpResponseCode.PARAMETER_NOT_SUPPORTED:
+      return '参数不支持';
     case PtpResponseCode.DEVICE_BUSY:
       return '相机忙';
     case PtpResponseCode.INVALID_PARAMETER:

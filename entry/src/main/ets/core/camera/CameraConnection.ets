@@ -245,33 +245,58 @@ export class CameraConnection {
   }
 
   /**
-   * 拍摄：0x9207 写卡（取景/非取景态均可用，竞品主快门）→ 0x90C0 SDRAM
-   * （实时取景中）→ 标准 0x100E 逐级兜底；各级响应非 OK 时落下一级，
-   * 全部失败抛出聚合错误（回显由 ObjectAdded / 0xC101 事件驱动）
+   * 拍摄：按取景状态排序阶梯——实时取景中 0x90C0 SDRAM（最快最稳）优先，
+   * 非取景态 0x9207 写卡优先，另一项次之，标准 0x100E 兜底；
+   * 各级响应非 OK 时落下一级并记录日志，全部失败抛聚合错误
+   * （回显由 ObjectAdded / 0xC101 事件驱动）
    */
   async capture(): Promise<PtpResult> {
     const client = this.requireClient();
     const errors: Array<string> = [];
-    if (client.hasOp(NikonOps.CAPTURE_REC_IN_MEDIA)) {
-      try {
-        return await client.captureRecInMedia();
-      } catch (e) {
-        errors.push('0x9207 ' + Logger.errText(e));
-      }
+    const inLv: boolean = this.state === ConnState.LiveViewActive;
+    const r1: PtpResult | undefined =
+      await this.tryCaptureTier(inLv ? '0x90C0' : '0x9207', client, errors);
+    if (r1 !== undefined) {
+      return r1;
     }
-    if (client.hasOp(NikonOps.CAPTURE_REC_IN_SDRAM)) {
-      try {
-        return await client.captureInSdram();
-      } catch (e) {
-        errors.push('0x90C0 ' + Logger.errText(e));
-      }
+    const r2: PtpResult | undefined =
+      await this.tryCaptureTier(inLv ? '0x9207' : '0x90C0', client, errors);
+    if (r2 !== undefined) {
+      return r2;
     }
-    try {
-      return await client.capture();
-    } catch (e) {
-      errors.push('0x100E ' + Logger.errText(e));
+    const r3: PtpResult | undefined = await this.tryCaptureTier('0x100E', client, errors);
+    if (r3 !== undefined) {
+      return r3;
     }
     throw new Error(errors.join('；'));
+  }
+
+  /** 拍摄阶梯单级：能力门控 + 尝试日志；失败记入 errors 返回 undefined 由调用方落下一级 */
+  private async tryCaptureTier(opName: string, client: CameraClient,
+    errors: Array<string>): Promise<PtpResult | undefined> {
+    try {
+      if (opName === '0x9207') {
+        if (!client.hasOp(NikonOps.CAPTURE_REC_IN_MEDIA)) {
+          return undefined;
+        }
+        Logger.info(TAG, '拍摄尝试 0x9207 写卡');
+        return await client.captureRecInMedia();
+      }
+      if (opName === '0x90C0') {
+        if (!client.hasOp(NikonOps.CAPTURE_REC_IN_SDRAM)) {
+          return undefined;
+        }
+        Logger.info(TAG, '拍摄尝试 0x90C0 SDRAM');
+        return await client.captureInSdram();
+      }
+      Logger.info(TAG, '拍摄尝试 0x100E 标准');
+      return await client.capture();
+    } catch (e) {
+      const msg: string = opName + ' ' + Logger.errText(e);
+      errors.push(msg);
+      Logger.warn(TAG, '拍摄失败落下一级: ' + msg);
+      return undefined;
+    }
   }
 
   /** 点按对焦 */

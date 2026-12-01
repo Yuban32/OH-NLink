@@ -505,7 +505,7 @@ export struct ShootTab {
         .padding({ left: 16, right: 16, top: 8, bottom: 8 })
         .borderRadius(16)
         .margin({ bottom: 12 })
-        .maxLines(1)
+        .maxLines(3)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .constraintSize({ maxWidth: '80%' })
     }

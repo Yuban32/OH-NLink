@@ -164,9 +164,22 @@ export class CameraClient {
 
   /** 拍摄并写卡（尼康扩展 0x9207，取景/非取景态均可用；竞品主快门入口，响应码判定） */
   async captureRecInMedia(): Promise<PtpResult> {
-    const r = await this.session.execute(NikonOps.CAPTURE_REC_IN_MEDIA, [], false);
-    this.checkOk(r);
-    return r;
+    // BUG1：零参调用部分固件回 0x2006 参数不支持；补参 [1,0]（参数0=目标存储，
+    // 1=默认存储卡；参数1=对象格式，0=任意——libgphoto2 capture2 惯例）。
+    // 写卡需等机械快门/缓冲，偶发 0x2019 DeviceBusy：重试 3 次间隔 300ms（对齐 startLiveView）
+    let lastR: PtpResult | undefined = undefined;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const r = await this.session.execute(NikonOps.CAPTURE_REC_IN_MEDIA, [1, 0], false);
+      if (r.responseCode === PtpResponseCode.OK) {
+        return r;
+      }
+      lastR = r;
+      if (r.responseCode !== PtpResponseCode.DEVICE_BUSY) {
+        break; // 非 DeviceBusy（如 0x2006/0xA004）重试无意义，交由阶梯落下一级
+      }
+      await CameraClient.delay(300);
+    }
+    throw new Error(responseCodeText(lastR === undefined ? PtpResponseCode.GENERAL_ERROR : lastR.responseCode));
   }
 
   /** 实时取景中拍摄（暂存 SDRAM，尼康扩展 0x90C0） */
@@ -174,9 +187,20 @@ export class CameraClient {
     if (!this.hasOp(NikonOps.CAPTURE_REC_IN_SDRAM)) {
       throw new Error('相机不支持 SDRAM 拍摄');
     }
-    const r = await this.session.execute(NikonOps.CAPTURE_REC_IN_SDRAM, [], false);
-    this.checkOk(r);
-    return r;
+    // 连拍/缓冲未清时偶发 0x2019 DeviceBusy：重试 3 次间隔 300ms（对齐 startLiveView）
+    let lastR: PtpResult | undefined = undefined;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const r = await this.session.execute(NikonOps.CAPTURE_REC_IN_SDRAM, [], false);
+      if (r.responseCode === PtpResponseCode.OK) {
+        return r;
+      }
+      lastR = r;
+      if (r.responseCode !== PtpResponseCode.DEVICE_BUSY) {
+        break;
+      }
+      await CameraClient.delay(300);
+    }
+    throw new Error(responseCodeText(lastR === undefined ? PtpResponseCode.GENERAL_ERROR : lastR.responseCode));
   }
 
   /** 点按对焦：AfDrive（尼康扩展 0x90C1，Z50II 已广播） */
