@@ -1,4 +1,3 @@
-import { fileIo } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
 import { CameraClient } from '../ptp/CameraClient';
 import { ObjectInfoParsed } from '../ptp/Datasets';
@@ -119,6 +118,9 @@ export class ObjectStore {
     }
     const buf = await this.client.getThumb(item.handle);
     const source = image.createImageSource(buf);
+    if (source === undefined) {
+      throw new Error('缩略图解码失败');
+    }
     const pm = await ObjectStore.decodeCapped(source, THUMB_DECODE_EDGE);
     await source.release();
     this.lru.put(item.handle, pm);
@@ -146,23 +148,29 @@ export class ObjectStore {
   }
 
   /**
-   * 大图预览加载（预览页用）：cacheDir 下已有同名缓存文件则直接解码（批量下载/
-   * "查看原图"已完成的不重传），否则下载原图后按 maxEdge 解码（0=全分辨率）。
-   * item 处于批量下载中时 download() 抛"该对象正在下载"，由调用方展示重试态。
+   * 大图预览加载（预览页用）：cacheDir 下已有完整缓存文件（大小与 compressedSize
+   * 一致）则直接解码，否则下载原图后按 maxEdge 解码（0=全分辨率）；大小相符仍
+   * 无法建源（内容损坏）自动重下一次。item 处于批量下载中时 download() 抛
+   * "该对象正在下载"，由调用方展示重试态。
    */
   async loadPreview(item: ObjectItem, cacheDir: string, maxEdge: number): Promise<image.PixelMap> {
     const path = cacheDir + '/' + DownloadTask.safeName(item.name);
-    let exists = false;
-    try {
-      fileIo.accessSync(path);
-      exists = true;
-    } catch (e) {
-      exists = false;
-    }
-    if (!exists) {
+    // 缓存完整性校验：半成品/损坏文件一律删除重下（BUG10：损坏缓存致 createImageSource
+    // 返回 undefined，finally 内 release 再抛 "release of undefined" 掩盖真实解码错误）
+    if (!DownloadTask.isCacheComplete(cacheDir, item)) {
+      DownloadTask.removeFile(path);
       await this.download(item, cacheDir);
     }
-    const source = image.createImageSource('file://' + path);
+    let source = image.createImageSource('file://' + path);
+    if (source === undefined) {
+      // 大小相符仍建源失败（内容损坏）：重下一次，仍失败抛可读错误交由错误卡展示
+      DownloadTask.removeFile(path);
+      await this.download(item, cacheDir);
+      source = image.createImageSource('file://' + path);
+      if (source === undefined) {
+        throw new Error('图片解码失败（文件可能损坏）');
+      }
+    }
     try {
       return await ObjectStore.decodeCapped(source, maxEdge);
     } finally {

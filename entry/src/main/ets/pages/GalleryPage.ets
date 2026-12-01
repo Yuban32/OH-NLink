@@ -370,6 +370,10 @@ export struct GalleryPage {
     if (this.selectionMode) {
       item.selected = !item.selected;
     } else {
+      // 防连点双推（预览页已在栈上时忽略，对齐拍摄页 openGallery 守卫）
+      if (this.navPathStack.size() > 1) {
+        return;
+      }
       // 压栈进入相册式全屏预览页（独立 NavDestination，返回手势仅关闭预览）
       this.navPathStack.pushPathByName('PhotoPreview', item.handle);
     }
@@ -446,17 +450,12 @@ export struct GalleryPage {
       if (item.downloadState === DownloadState.Downloading) {
         continue;
       }
-      // 缓存已有原文件（此前保存被拒/预览已下载原图）直接进入待保存，不重传
+      // 缓存已有完整原文件（此前保存取消/预览已下载原图）直接进入待保存，不重传；
+      // 半成品/大小不符视为不存在走重下（BUG10）
       const path: string = ctx.cacheDir + '/' + DownloadTask.safeName(item.name);
-      let exists = false;
-      try {
-        fileIo.accessSync(path);
-        exists = true;
-      } catch (e) {
-        exists = false;
-      }
+      const complete: boolean = DownloadTask.isCacheComplete(ctx.cacheDir, item);
       item.selected = false;
-      if (exists) {
+      if (complete) {
         this.batchDonePaths.push(path);
         ready++;
         continue;

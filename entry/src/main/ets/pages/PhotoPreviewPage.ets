@@ -132,7 +132,9 @@ export struct PhotoPreviewPage {
       this.toastTimer = -1;
     }
     for (const entry of this.previewLru.values()) {
-      entry.pm.release();
+      if (entry.pm !== undefined) {
+        entry.pm.release();
+      }
     }
     this.previewLru.clear();
     // LOW 档 pvPm 为网格 LRU 缩略图（非本页所有），只断引用不释放
@@ -400,12 +402,16 @@ export struct PhotoPreviewPage {
     this.pvPhase = 'loading';
     const pm = await gallery.loadPreview(item, getContext(this).cacheDir, maxEdge);
     if (g !== this.gen) {
-      pm.release();
+      if (pm !== undefined) {
+        pm.release();
+      }
       return;
     }
     const info = await pm.getImageInfo();
     if (g !== this.gen) {
-      pm.release();
+      if (pm !== undefined) {
+        pm.release();
+      }
       return;
     }
     this.previewLruPut(item.handle, new PreviewEntry(pm, maxEdge === 0, info.size.width, info.size.height));
@@ -467,12 +473,16 @@ export struct PhotoPreviewPage {
       const maxEdge: number = PhotoPreviewPage.decodeEdgeFor(quality);
       const pm = await gallery.loadPreview(item, getContext(this).cacheDir, maxEdge);
       if (g !== this.gen) {
-        pm.release();
+        if (pm !== undefined) {
+          pm.release();
+        }
         return;
       }
       const info = await pm.getImageInfo();
       if (g !== this.gen) {
-        pm.release();
+        if (pm !== undefined) {
+          pm.release();
+        }
         return;
       }
       this.previewLruPut(item.handle, new PreviewEntry(pm, maxEdge === 0, info.size.width, info.size.height));
@@ -494,7 +504,7 @@ export struct PhotoPreviewPage {
 
   private previewLruPut(handle: number, entry: PreviewEntry): void {
     const old = this.previewLru.get(handle);
-    if (old !== undefined && old.pm !== entry.pm) {
+    if (old !== undefined && old.pm !== undefined && old.pm !== entry.pm) {
       this.previewLru.delete(handle);
       old.pm.release();
     }
@@ -510,7 +520,7 @@ export struct PhotoPreviewPage {
       }
       const evicted = this.previewLru.get(oldestKey);
       this.previewLru.delete(oldestKey);
-      if (evicted !== undefined) {
+      if (evicted !== undefined && evicted.pm !== undefined) {
         if (evicted.pm === this.pvPm) {
           Logger.debug(TAG, 'LRU 驱逐命中当前显示项，跳过释放');
         } else {
@@ -567,14 +577,8 @@ export struct PhotoPreviewPage {
     try {
       const ctx = getContext(this);
       const path: string = ctx.cacheDir + '/' + DownloadTask.safeName(item.name);
-      let exists = false;
-      try {
-        fileIo.accessSync(path);
-        exists = true;
-      } catch (e) {
-        exists = false;
-      }
-      if (!exists) {
+      // 缓存完整性校验：半成品/大小不符视为不存在走重下（BUG10）
+      if (!DownloadTask.isCacheComplete(ctx.cacheDir, item)) {
         if (item.downloadState === DownloadState.Downloading) {
           this.showToast('该照片正在批量下载中，完成后重试');
           return;

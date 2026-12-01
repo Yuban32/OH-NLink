@@ -103,7 +103,9 @@ export struct SettingsPage {
             .backgroundColor('#F2F3F5')
             .fontColor('#C62828')
             .onClick(() => {
-              this.conn.disconnect();
+              this.conn.disconnect().catch((e: Error): void => {
+                Logger.debug(TAG, '断开失败: ' + e.message);
+              });
             })
         }
       }
