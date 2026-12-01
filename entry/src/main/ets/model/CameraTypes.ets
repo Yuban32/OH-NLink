@@ -21,6 +21,14 @@ export enum DownloadState {
   Cancelled = 4
 }
 
+/** 大图预览质量档位（低=缩略图秒开；中/高=下载原图降采样解码；原图=全分辨率） */
+export enum PreviewQuality {
+  LOW = 0,
+  MEDIUM = 1,
+  HIGH = 2,
+  ORIGINAL = 3
+}
+
 /** 相机连接目标（IP + 端口） */
 export class CameraTarget {
   host: string = '';
@@ -40,6 +48,12 @@ export class CameraInfoModel {
   @Trace deviceVersion: string = '';
   @Trace serialNumber: string = '';
   @Trace batteryPercent: number = -1;
+  /** 相机状态行（spec sidebar-tabs-camera-status）：对焦模式文本（相机上报直显，查询失败 '--'） */
+  @Trace focusModeText: string = '--';
+  /** 相机状态行：白平衡文本（相机上报直显，查询失败 '--'） */
+  @Trace whiteBalanceText: string = '--';
+  /** 状态行焦段文本（Rev.4：FocalLength 0x5008 整数 mm 直显，单位待真机标定 docs/03） */
+  @Trace focalLengthText: string = '--';
   @Trace storageTotal: number = 0;
   @Trace storageFree: number = 0;
   @Trace operationsSupported: Array<number> = [];

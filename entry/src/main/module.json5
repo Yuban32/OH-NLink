@@ -23,6 +23,9 @@
         "name": "ohos.permission.GET_NETWORK_INFO"
       },
       {
+        "name": "ohos.permission.ACCELEROMETER"
+      },
+      {
         "name": "ohos.permission.WRITE_IMAGEVIDEO",
         "reason": "$string:perm_write_image_reason",
         "usedScene": {
@@ -42,6 +45,7 @@
         "label": "$string:EntryAbility_label",
         "startWindowIcon": "$media:startIcon",
         "startWindowBackground": "$color:start_window_background",
+        "orientation": "portrait",
         "exported": true,
         "skills": [
           {

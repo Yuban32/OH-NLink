@@ -8,7 +8,7 @@ import { InitCommandAckData } from '../ptp/PacketCodec';
 import { PtpEventCode } from '../ptp/PtpConstants';
 import { PtpEvent, PtpResult, PtpSession } from '../ptp/PtpSession';
 import { WifiTransport } from '../transport/WifiTransport';
-import { CameraInfoModel, CameraTarget, ConnState } from '../../model/CameraTypes';
+import { CameraInfoModel, CameraTarget, ConnState, PreviewQuality } from '../../model/CameraTypes';
 import { GuidUtil } from '../util/GuidUtil';
 import { Logger } from '../util/Logger';
 import { LiveViewEngine, LiveViewFps } from './LiveViewEngine';
@@ -70,6 +70,8 @@ export class CameraConnection {
   private keepAliveTimer: number = -1;
   /** 取景帧率档位（@Trace：设置页签菜单行实时显示当前档位） */
   @Trace prefFps: number = LiveViewFps.MID;
+  /** 大图预览质量档位（@Trace：设置页菜单行实时显示当前档位） */
+  @Trace previewQuality: number = PreviewQuality.MEDIUM;
   /** 意外断线前处于取景：重连成功后自动恢复取景 */
   private resumeLiveViewAfterReconnect: boolean = false;
 
@@ -97,7 +99,7 @@ export class CameraConnection {
     }
   }
 
-  /** 读取运行期偏好（取景帧率档位 / 日志开关） */
+  /** 读取运行期偏好（取景帧率档位 / 预览质量档位 / 日志开关） */
   private loadRuntimePrefs(): void {
     const ctx = this.context;
     if (ctx === undefined) {
@@ -108,9 +110,28 @@ export class CameraConnection {
         this.prefFps = v;
       }
     });
+    AppSettings.getNumber(ctx, AppSettings.KEY_PREVIEW_QUALITY, PreviewQuality.MEDIUM).then((v: number): void => {
+      if (v === PreviewQuality.LOW || v === PreviewQuality.MEDIUM ||
+        v === PreviewQuality.HIGH || v === PreviewQuality.ORIGINAL) {
+        this.previewQuality = v;
+      }
+    });
     AppSettings.getBool(ctx, AppSettings.KEY_LOG_ENABLED, true).then((v: boolean): void => {
       Logger.setEnabled(v);
     });
+  }
+
+  /** 设置大图预览质量档位：即时生效并持久化 */
+  async setPreviewQuality(q: number): Promise<void> {
+    if (q !== PreviewQuality.LOW && q !== PreviewQuality.MEDIUM &&
+      q !== PreviewQuality.HIGH && q !== PreviewQuality.ORIGINAL) {
+      return;
+    }
+    this.previewQuality = q;
+    const ctx = this.context;
+    if (ctx !== undefined) {
+      await AppSettings.putNumber(ctx, AppSettings.KEY_PREVIEW_QUALITY, q);
+    }
   }
 
   /** 连接相机：不传 target 时按候选地址逐一建立（连接即探测，不再单独开探测连接） */

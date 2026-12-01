@@ -1,6 +1,16 @@
 {
   "routerMap": [
     {
+      "name": "Gallery",
+      "pageSourceFile": "src/main/ets/pages/GalleryPage.ets",
+      "buildFunction": "galleryBuilder"
+    },
+    {
+      "name": "Settings",
+      "pageSourceFile": "src/main/ets/pages/SettingsPage.ets",
+      "buildFunction": "settingsBuilder"
+    },
+    {
       "name": "CameraInfo",
       "pageSourceFile": "src/main/ets/pages/CameraInfoPage.ets",
       "buildFunction": "cameraInfoBuilder"
@@ -14,6 +24,16 @@
       "name": "LiveViewFps",
       "pageSourceFile": "src/main/ets/pages/LiveViewFpsPage.ets",
       "buildFunction": "liveViewFpsBuilder"
+    },
+    {
+      "name": "PhotoPreview",
+      "pageSourceFile": "src/main/ets/pages/PhotoPreviewPage.ets",
+      "buildFunction": "photoPreviewBuilder"
+    },
+    {
+      "name": "PreviewQuality",
+      "pageSourceFile": "src/main/ets/pages/PreviewQualityPage.ets",
+      "buildFunction": "previewQualityBuilder"
     },
     {
       "name": "About",

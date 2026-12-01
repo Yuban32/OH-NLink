@@ -78,8 +78,8 @@ Phase 1 UI 重构后为"悬浮页签 + 推入子页"两层结构（无独立首�
 | 页签 | 文件 | 内容 |
 |---|---|---|
 | 拍摄 / 连接向导（tab0，随连接状态切换文案） | `pages/RemoteControlPage.ets` / `pages/ConnectWizardPage.ets` | 连接前显示三步图文向导（相机菜单路径 → 连接 → 自动探测），连接后自动切为取景遥控页：取景流 + 顶部参数只读条（光圈/快门/ISO/EV）+ 点按取景区触发 AfDrive + 快门 |
-| 影库（tab1） | `pages/GalleryPage.ets` | 缩略图网格（LazyForEach + IDataSource + 串行取图队列）、多选批量下载、单张大图预览（NEF 显示"RAW"角标且提示需下载后查看） |
-| 设置（tab2） | `pages/SettingsPage.ets` | 连接状态卡（含断开按钮）、相机信息/相机地址/取景帧率/关于入口、调试日志与跳过 RAW 开关 |
+| 影库 | `pages/GalleryPage.ets` | 缩略图网格（LazyForEach + IDataSource + 串行取图队列，最新优先排序）、多选批量下载→系统弹窗批量存图库、点击格子压栈进入相册式全屏预览页 |
+| 设置 | `pages/SettingsPage.ets` | 连接状态卡（含断开按钮）、相机信息/相机地址/取景帧率/大图预览质量/关于入口、图片下载位置只读行、调试日志与跳过 RAW 开关 |
 
 **子层（系统路由表 `resources/base/profile/router_map.json`，NavDestination 推入）**
 
@@ -88,6 +88,8 @@ Phase 1 UI 重构后为"悬浮页签 + 推入子页"两层结构（无独立首�
 | CameraInfo | `pages/CameraInfoPage.ets` | 型号/序列号/固件/电量/存储容量（基本信息 + 电池与存储两分组） |
 | ConnAddr | `pages/ConnAddrPage.ets` | 调试用优先连接地址（IP:端口，注明修改在下次连接生效） |
 | LiveViewFps | `pages/LiveViewFpsPage.ets` | 取景帧率档位单选：省电 10 / 标准 15 / 流畅 24 |
+| PhotoPreview | `pages/PhotoPreviewPage.ets` | 相册式全屏预览：Swiper 切页 + 双击/捏合/平移手势、四档质量渐进加载、「查看原图」升级与 ↓ 单张保存 |
+| PreviewQuality | `pages/PreviewQualityPage.ets` | 大图预览质量档位单选：低 / 中（默认）/ 高 / 原图 |
 | About | `pages/AboutPage.ets` | 关于镜桥 LensBridge、内部预览版声明 |
 
 - 页签栏形态：`Tabs.barOverlap(true) + barFloatingStyle`（悬浮胶囊居中沉底，四周 28vp 边距）；可滚动内容底部预留 `FLOATING_BAR_CLEARANCE`（96vp，`ConnStateUi.ets`）避免被胶囊遮挡
@@ -103,12 +105,14 @@ Phase 1 UI 重构后为"悬浮页签 + 推入子页"两层结构（无独立首�
 - 退出遥控页/`onBackground` 必须停流（aboutToDisappear 里 `EndLiveView`）
 - 若真机帧率或延迟不达标，优化路径为 XComponent + NDK 解码（Phase 2）
 
-## 7. 影库与下载（core/camera/ObjectStore + DownloadTask）
+## 7. 影库、预览与下载（core/camera/ObjectStore + DownloadTask + util/PhotoSaver）
 
-- 列表：`GetStorageIDs` → `GetObjectHandles(storageId, 0, 0)` → 逐个 `GetObjectInfo`（文件名/格式/大小/时间；ObjectFormat：JPEG `0x3801`、NEF `0x3000`、MP4 `0x300D`）
-- 缩略图：`GetThumb`，内存 LRU（上限 96 张 PixelMap，`Map` 手写）
+- 列表：`GetStorageIDs` → `GetObjectHandles(storageId, 0, 0)` → 逐个 `GetObjectInfo`（文件名/格式/大小/时间；ObjectFormat：JPEG `0x3801`、NEF `0x3000`、MP4 `0x300D`）；排序=拍摄时间新→旧，日期缺失/同刻以对象句柄新→旧兜底（尼康句柄随拍摄单调递增）
+- 缩略图：`GetThumb`，内存 LRU（上限 96 张 PixelMap，`Map` 手写）；解码 ≤512px 有界降采样（`decodeCapped`，仅缩小不放大，防内嵌小缩略图被拉伸发糊）
 - 下载：JPEG 直接 `GetObject`；大文件（NEF/MP4）用 `GetPartialObject(offset, len)` 分块（256KB）循环 + 进度回调 + 可取消，落盘到 `context.cacheDir` 临时文件
-- 存入相册：优先 `photoAccessHelper.showAssetsCreationDialog`（安全组件弹窗，无需写相册权限）；批量下载在设置中提供"静默批量"开关，开启后请求 `ohos.permission.WRITE_IMAGEVIDEO`（user_grant，requestPermissionsFromUser）
+- 大图预览：点击格子压栈 `PhotoPreview`（相册式全屏：Swiper 切页、双击 1x↔2.5x、捏合 1–5x、放大后平移钳位、单击切换沉浸 chrome）；质量四档——低（复用网格缩略图秒开，不下载原图）/ 中（≤1440px，默认）/ 高（屏幕物理像素）/ 原图（全分辨率），设置子页 `PreviewQuality` 可选；渐进加载（缩略图秒显 → 按档位解码替换）+ 相邻页串行预取 + 预览 LRU 容量 3
+- 存入相册（`util/PhotoSaver`）：`photoAccessHelper.showAssetsCreationDialog`（API 12+，多文件一次系统确认弹窗，单批 ≤100、超出自动分批各弹一次）；用户同意返回已创建的可写 URI，应用 `fileIo` fd 级拷贝写入完成入库，成功后删除 cache 临时文件；用户拒绝返回空列表=本次不保存、文件保留缓存；**每次保存动作（批量或单张）必弹系统确认，无任何静默保存路径**（`WRITE_IMAGEVIDEO` 声明保留但运行时永不请求）
+- 下载位置：HarmonyOS 图库路径由系统统一管理，不支持自定义；设置页只读展示"系统图库"
 - 下载完成后发送 `DeleteObject` 可选（设置开关，默认关；UI 二次确认）
 
 ## 8. 状态管理与 ArkTS 合规

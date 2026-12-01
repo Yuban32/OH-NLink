@@ -1,12 +1,13 @@
 import { display, mediaquery } from '@kit.ArkUI';
-import { image } from '@kit.ImageKit';
+import { fileIo } from '@kit.CoreFileKit';
 import { CameraConnection } from '../core/camera/CameraConnection';
+import { DownloadTask } from '../core/camera/DownloadTask';
 import { AppSettings } from '../core/util/AppSettings';
+import { PhotoSaveOutcome, PhotoSaver } from '../core/util/PhotoSaver';
 import { DownloadState, ObjectItem } from '../model/CameraTypes';
 import { Logger } from '../core/util/Logger';
-import { FLOATING_BAR_CLEARANCE } from './ConnStateUi';
 
-const TAG: string = 'GalleryTab';
+const TAG: string = 'GalleryPage';
 const TOAST_DURATION_MS: number = 2000;
 
 /** LazyForEach 数据源（影库条目只读包装，重载时整体 onDataReloaded） */
@@ -47,40 +48,44 @@ class GalleryDataSource implements IDataSource {
 }
 
 /**
- * 影库页签（docs/02 第 5 节，页签 1）：
+ * 影库页（docs/02 第 5 节；Rev.4：原页签 1 改 Navigation 子页 Gallery，去页签栏）：
  * - 缩略图网格（LazyForEach + IDataSource + 串行取图队列，防并发打满 PTP 通道）
- * - 多选批量下载（串行队列，进度写入条目，失败跳过继续）
- * - 单张大图预览（下载原图到 cacheDir → 解码 → 全屏查看）
+ * - 多选批量下载（串行队列，进度写入条目，失败跳过继续）→ 完成后经系统确认弹窗批量保存到图库
+ * - 点击格子压栈进入相册式全屏预览页（PhotoPreview：手势缩放/滑动切页/查看原图/单张保存）
  * - 列数随宽度断点 3/4/6，横竖屏旋转时经 mediaquery 监听重算
  */
+@Builder
+export function galleryBuilder() {
+  GalleryPage()
+}
+
 @ComponentV2
-export struct GalleryTab {
+export struct GalleryPage {
   conn: CameraConnection = CameraConnection.getInstance();
   dataSource: GalleryDataSource = new GalleryDataSource();
+  navPathStack: NavPathStack = new NavPathStack();
   @Local loading: boolean = false;
   @Local itemCount: number = 0;
   @Local selectionMode: boolean = false;
   @Local toastMsg: string = '';
-  @Local previewItem: ObjectItem | undefined = undefined;
-  @Local previewPm: image.PixelMap | undefined = undefined;
-  @Local previewBusy: boolean = false;
-  @Local previewError: string = '';
   @Local columnsTemplate: string = '1fr 1fr 1fr';
   private toastTimer: number = -1;
   private thumbQueue: Array<ObjectItem> = [];
   private thumbLoading: boolean = false;
   private batchQueue: Array<ObjectItem> = [];
   private batchRunning: boolean = false;
+  /** 本批已就绪（缓存命中或下载完成）的待保存路径 */
+  private batchDonePaths: Array<string> = [];
   private skipRawOnBatch: boolean = false;
   private orientationListener: mediaquery.MediaQueryListener =
     mediaquery.matchMediaSync('(orientation: landscape)');
 
   private readonly onOrientationChange = (result: mediaquery.MediaQueryResult): void => {
-    this.columnsTemplate = GalleryTab.buildColumns();
+    this.columnsTemplate = GalleryPage.buildColumns();
   };
 
   aboutToAppear(): void {
-    this.columnsTemplate = GalleryTab.buildColumns();
+    this.columnsTemplate = GalleryPage.buildColumns();
     this.orientationListener.on('change', this.onOrientationChange);
     this.loadSkipRawPref();
     if (this.itemCount === 0) {
@@ -96,45 +101,48 @@ export struct GalleryTab {
     }
     this.thumbQueue = [];
     this.batchQueue = [];
-    const pm = this.previewPm;
-    this.previewPm = undefined;
-    this.previewItem = undefined;
-    if (pm !== undefined) {
-      pm.release();
-    }
   }
 
   build() {
-    Stack() {
-      Column() {
-        this.toolbarRow()
-        this.gridOrState()
+    NavDestination() {
+      Stack() {
+        Column() {
+          this.toolbarRow()
+          this.gridOrState()
+        }
+        .width('100%')
+        .height('100%')
+
+        // 轻提示
+        if (this.toastMsg !== '') {
+          Text(this.toastMsg)
+            .fontSize(13)
+            .fontColor('#FFFFFF')
+            .backgroundColor('#CC000000')
+            .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+            .borderRadius(16)
+            .margin({ bottom: 24 })
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .constraintSize({ maxWidth: '80%' })
+            .align(Alignment.Bottom)
+        }
       }
       .width('100%')
       .height('100%')
-
-      // 大图预览遮罩
-      if (this.previewItem !== undefined) {
-        this.previewOverlay()
-      }
-
-      // 轻提示
-      if (this.toastMsg !== '') {
-        Text(this.toastMsg)
-          .fontSize(13)
-          .fontColor('#FFFFFF')
-          .backgroundColor('#CC000000')
-          .padding({ left: 16, right: 16, top: 8, bottom: 8 })
-          .borderRadius(16)
-          .margin({ bottom: FLOATING_BAR_CLEARANCE })
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .constraintSize({ maxWidth: '80%' })
-          .align(Alignment.Bottom)
-      }
     }
-    .width('100%')
-    .height('100%')
+    .title('影库')
+    .onReady((ctx: NavDestinationContext) => {
+      Logger.debug(TAG, 'Gallery onReady');
+      this.navPathStack = ctx.pathStack;
+    })
+    // 带结果出栈：触发推入方 onPop 回调（拍摄页据此恢复取景）；直接返回键 pop 无结果不会触发
+    .onBackPressed(() => {
+      Logger.debug(TAG, 'Gallery onBackPressed');
+      // pop(true) 会命中 pop(animated?: boolean) 重载而非 pop(result)，必须传非布尔结果触发 onPop
+      this.navPathStack.pop(1);
+      return true;
+    })
   }
 
   @Builder
@@ -243,7 +251,7 @@ export struct GalleryTab {
       .cachedCount(6)
       .layoutWeight(1)
       .width('100%')
-      .padding({ bottom: FLOATING_BAR_CLEARANCE })
+      .padding({ bottom: 24 })
     }
   }
 
@@ -295,75 +303,6 @@ export struct GalleryTab {
     .onClick(() => {
       this.onCellTap(item);
     })
-  }
-
-  /** 大图预览遮罩 */
-  @Builder
-  previewOverlay() {
-    Column() {
-      Row({ space: 8 }) {
-        Text(this.previewItem === undefined ? '' : this.previewItem.name)
-          .fontSize(13)
-          .fontColor('#CCCCCC')
-          .layoutWeight(1)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Button('关闭')
-          .fontSize(13)
-          .height(32)
-          .backgroundColor('#333333')
-          .fontColor('#FFFFFF')
-          .onClick(() => {
-            this.closePreview();
-          })
-      }
-      .width('100%')
-      .padding(12)
-
-      if (this.previewPm !== undefined) {
-        Image(this.previewPm)
-          .objectFit(ImageFit.Contain)
-          .layoutWeight(1)
-          .width('100%')
-      } else if (this.previewBusy) {
-        Column({ space: 12 }) {
-          LoadingProgress()
-            .width(36)
-            .height(36)
-            .color('#FFFFFF')
-          Text('正在下载原图像…')
-            .fontSize(13)
-            .fontColor('#AAAAAA')
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-      } else if (this.previewError !== '') {
-        Column({ space: 12 }) {
-          Text(this.previewError)
-            .fontSize(13)
-            .fontColor('#AAAAAA')
-            .textAlign(TextAlign.Center)
-            .padding(16)
-          Button('重试')
-            .fontSize(13)
-            .height(32)
-            .backgroundColor('#2E7D32')
-            .onClick(() => {
-              const item = this.previewItem;
-              if (item !== undefined) {
-                this.openPreview(item);
-              }
-            })
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-      }
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor('#000000')
   }
 
   // ---- 列表加载与选择 ----
@@ -431,7 +370,8 @@ export struct GalleryTab {
     if (this.selectionMode) {
       item.selected = !item.selected;
     } else {
-      this.openPreview(item);
+      // 压栈进入相册式全屏预览页（独立 NavDestination，返回手势仅关闭预览）
+      this.navPathStack.pushPathByName('PhotoPreview', item.handle);
     }
   }
 
@@ -490,7 +430,10 @@ export struct GalleryTab {
     if (gallery === undefined) {
       return;
     }
+    this.batchDonePaths = [];
     let queued = 0;
+    let ready = 0;
+    const ctx = getContext(this);
     for (const item of gallery.items) {
       if (!item.selected) {
         continue;
@@ -500,15 +443,32 @@ export struct GalleryTab {
         item.selected = false;
         continue;
       }
-      if (item.downloadState !== DownloadState.Downloading &&
-        item.downloadState !== DownloadState.Completed) {
-        this.batchQueue.push(item);
-        queued++;
+      if (item.downloadState === DownloadState.Downloading) {
+        continue;
       }
+      // 缓存已有原文件（此前保存被拒/预览已下载原图）直接进入待保存，不重传
+      const path: string = ctx.cacheDir + '/' + DownloadTask.safeName(item.name);
+      let exists = false;
+      try {
+        fileIo.accessSync(path);
+        exists = true;
+      } catch (e) {
+        exists = false;
+      }
+      item.selected = false;
+      if (exists) {
+        this.batchDonePaths.push(path);
+        ready++;
+        continue;
+      }
+      this.batchQueue.push(item);
+      queued++;
     }
     if (queued > 0) {
       this.showToast('开始下载 ' + queued + ' 项');
       this.pumpBatch();
+    } else if (ready > 0) {
+      this.finishBatch();
     }
   }
 
@@ -518,78 +478,62 @@ export struct GalleryTab {
     }
     const gallery = this.conn.gallery;
     const item = this.batchQueue.shift();
-    if (gallery === undefined || item === undefined) {
+    if (gallery === undefined) {
+      this.batchQueue = [];
+      return;
+    }
+    if (item === undefined) {
+      this.finishBatch();
       return;
     }
     this.batchRunning = true;
-    gallery.download(item, getContext(this).cacheDir).then((): void => {
+    gallery.download(item, getContext(this).cacheDir).then((path: string): void => {
       this.batchRunning = false;
-      item.selected = false;
-      if (this.batchQueue.length === 0) {
-        this.showToast('批量下载完成');
-      }
+      this.batchDonePaths.push(path);
       this.pumpBatch();
     }).catch((e: Error): void => {
       this.batchRunning = false;
-      item.selected = false;
       Logger.warn(TAG, '批量下载单项失败: ' + e.message);
-      if (this.batchQueue.length === 0) {
-        this.showToast('批量下载结束（部分失败）');
-      }
       this.pumpBatch();
     });
   }
 
-  // ---- 大图预览 ----
-
-  private openPreview(item: ObjectItem): void {
-    if (item.downloadState === DownloadState.Downloading) {
-      this.showToast('正在下载中');
+  /** 本批队列耗尽：收集到的就绪路径经系统确认弹窗批量保存到图库 */
+  private finishBatch(): void {
+    if (this.batchDonePaths.length === 0) {
+      this.showToast('批量下载结束（部分失败）');
       return;
     }
-    const old = this.previewPm;
-    this.previewPm = undefined;
-    if (old !== undefined) {
-      old.release();
-    }
-    this.previewItem = item;
-    this.previewError = '';
-    this.previewBusy = true;
-    this.previewTask(item).catch((e: Error): void => {
-      if (this.previewItem === item) {
-        this.previewError = e.message;
-        this.previewBusy = false;
+    const paths: Array<string> = this.batchDonePaths;
+    this.batchDonePaths = [];
+    this.saveBatchToGallery(paths);
+  }
+
+  private async saveBatchToGallery(paths: Array<string>): Promise<void> {
+    try {
+      const outcome: PhotoSaveOutcome = await PhotoSaver.saveToGallery(getContext(this), paths);
+      if (outcome.savedPaths.length > 0) {
+        // 已保存的临时文件清理；拒收项与被拒批次保留缓存
+        for (const p of outcome.savedPaths) {
+          try {
+            fileIo.unlinkSync(p);
+          } catch (e) {
+            Logger.debug(TAG, '删除已保存临时文件忽略');
+          }
+        }
+        if (outcome.failedCount > 0) {
+          this.showToast('已保存 ' + outcome.savedPaths.length + ' 项，' + outcome.failedCount +
+            ' 项格式图库不支持（保留在应用缓存）');
+        } else {
+          this.showToast('已保存到系统图库 ' + outcome.savedPaths.length + ' 项');
+        }
+      } else if (outcome.userDenied) {
+        this.showToast('已取消保存，文件保留在应用缓存');
+      } else {
+        this.showToast('保存失败：格式图库暂不支持（文件保留在应用缓存）');
       }
-    });
-  }
-
-  private async previewTask(item: ObjectItem): Promise<void> {
-    const gallery = this.conn.gallery;
-    if (gallery === undefined) {
-      this.previewBusy = false;
-      return;
-    }
-    const path: string = await gallery.download(item, getContext(this).cacheDir);
-    const source = image.createImageSource('file://' + path);
-    const pm = await source.createPixelMap();
-    await source.release();
-    if (this.previewItem !== item) {
-      // 预览已关闭或切换，丢弃本帧
-      pm.release();
-      return;
-    }
-    this.previewPm = pm;
-    this.previewBusy = false;
-  }
-
-  private closePreview(): void {
-    const pm = this.previewPm;
-    this.previewPm = undefined;
-    this.previewItem = undefined;
-    this.previewError = '';
-    this.previewBusy = false;
-    if (pm !== undefined) {
-      pm.release();
+    } catch (e) {
+      this.showToast('保存到图库失败: ' + Logger.errText(e));
     }
   }
 

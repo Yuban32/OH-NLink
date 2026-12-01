@@ -81,7 +81,8 @@ export class DownloadTask {
     }
   }
 
-  private static safeName(name: string): string {
+  /** 文件名安全化（跨文件拼 cache 路径共用：预览页/保存流程） */
+  static safeName(name: string): string {
     return name.replace(/[^a-zA-Z0-9._-]/g, '_');
   }
 

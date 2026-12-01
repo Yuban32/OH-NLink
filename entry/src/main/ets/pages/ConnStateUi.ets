@@ -1,8 +1,5 @@
-import { ConnState } from '../model/CameraTypes';
+import { ConnState, PreviewQuality } from '../model/CameraTypes';
 import { LiveViewFps } from '../core/camera/LiveViewEngine';
-
-/** 悬浮页签栏让位高度（vp）：悬浮胶囊栏 + 底部安全区，实测后如需调整只改此处 */
-export const FLOATING_BAR_CLEARANCE: number = 96;
 
 /** 连接状态文案（向导页状态行 / 设置页状态卡共用） */
 export function connStateLabel(state: ConnState): string {
@@ -50,5 +47,21 @@ export function fpsLabel(fps: number): string {
       return '标准 15fps';
     default:
       return '标准 15fps';
+  }
+}
+
+/** 大图预览质量档位展示名（设置页菜单行 / 预览质量子页共用） */
+export function previewQualityLabel(q: number): string {
+  switch (q) {
+    case PreviewQuality.LOW:
+      return '低';
+    case PreviewQuality.HIGH:
+      return '高';
+    case PreviewQuality.ORIGINAL:
+      return '原图';
+    case PreviewQuality.MEDIUM:
+      return '中';
+    default:
+      return '中';
   }
 }

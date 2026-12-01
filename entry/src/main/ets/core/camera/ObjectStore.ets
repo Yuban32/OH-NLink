@@ -1,3 +1,4 @@
+import { fileIo } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
 import { CameraClient } from '../ptp/CameraClient';
 import { ObjectInfoParsed } from '../ptp/Datasets';
@@ -7,6 +8,8 @@ import { DownloadTask } from './DownloadTask';
 
 const TAG: string = 'ObjectStore';
 const THUMB_LRU_CAPACITY: number = 96;
+/** 缩略图解码上限（长边 px：覆盖 3/4/6 列断点物理像素需求，仅缩小不放大） */
+const THUMB_DECODE_EDGE: number = 512;
 
 /** 缩略图内存 LRU（docs/02 第 7 节：上限 96 张 PixelMap，Map 手写按插入序淘汰） */
 class ThumbLru {
@@ -92,17 +95,22 @@ export class ObjectStore {
         Logger.warn(TAG, 'GetObjectInfo 失败 handle=' + h + '，跳过');
       }
     }
+    // 最新优先加固：captureDate 新→旧；日期缺失或同刻（RAW+JPEG 对）时尼康句柄新→旧兜底
+    // （尼康句柄随创建单调递增 ≈ 最新；空日期时旧排序退化为相机返回顺序=旧→新观感）
     loaded.sort((a: ObjectItem, b: ObjectItem): number => {
-      if (a.captureDate === b.captureDate) {
-        return 0;
+      if (a.captureDate !== '' && b.captureDate !== '') {
+        if (a.captureDate !== b.captureDate) {
+          return a.captureDate < b.captureDate ? 1 : -1;
+        }
+        return b.handle - a.handle;
       }
-      return a.captureDate < b.captureDate ? 1 : -1;
+      return b.handle - a.handle;
     });
     this.items = loaded;
     return loaded.length;
   }
 
-  /** 取缩略图（优先 LRU 缓存），成功后写入 item.thumb */
+  /** 取缩略图（优先 LRU 缓存），成功后写入 item.thumb；≤512px 有界解码（仅缩小不放大） */
   async loadThumb(item: ObjectItem): Promise<void> {
     const cached = this.lru.get(item.handle);
     if (cached !== undefined) {
@@ -111,10 +119,55 @@ export class ObjectStore {
     }
     const buf = await this.client.getThumb(item.handle);
     const source = image.createImageSource(buf);
-    const pm = await source.createPixelMap();
+    const pm = await ObjectStore.decodeCapped(source, THUMB_DECODE_EDGE);
     await source.release();
     this.lru.put(item.handle, pm);
     item.thumb = pm;
+  }
+
+  /**
+   * 有界解码：maxEdge<=0 不限（原图档）；源长边更小时原样解码（仅缩小、绝不放大，
+   * 防止尼康 ~160×120 内嵌缩略图被 desiredSize 放大变糊）；否则双维显式按比例缩放
+   */
+  static async decodeCapped(source: image.ImageSource, maxEdge: number): Promise<image.PixelMap> {
+    if (maxEdge <= 0) {
+      return source.createPixelMap();
+    }
+    const info = await source.getImageInfo();
+    const longEdge = Math.max(info.size.width, info.size.height);
+    if (longEdge <= maxEdge) {
+      return source.createPixelMap();
+    }
+    const ratio = maxEdge / longEdge;
+    const opts: image.DecodingOptions = {
+      desiredSize: { width: Math.round(info.size.width * ratio), height: Math.round(info.size.height * ratio) }
+    };
+    return source.createPixelMap(opts);
+  }
+
+  /**
+   * 大图预览加载（预览页用）：cacheDir 下已有同名缓存文件则直接解码（批量下载/
+   * "查看原图"已完成的不重传），否则下载原图后按 maxEdge 解码（0=全分辨率）。
+   * item 处于批量下载中时 download() 抛"该对象正在下载"，由调用方展示重试态。
+   */
+  async loadPreview(item: ObjectItem, cacheDir: string, maxEdge: number): Promise<image.PixelMap> {
+    const path = cacheDir + '/' + DownloadTask.safeName(item.name);
+    let exists = false;
+    try {
+      fileIo.accessSync(path);
+      exists = true;
+    } catch (e) {
+      exists = false;
+    }
+    if (!exists) {
+      await this.download(item, cacheDir);
+    }
+    const source = image.createImageSource('file://' + path);
+    try {
+      return await ObjectStore.decodeCapped(source, maxEdge);
+    } finally {
+      await source.release();
+    }
   }
 
   /** 下载对象到 cacheDir，返回文件路径（进度/状态写入 item；大文件分块可取消） */

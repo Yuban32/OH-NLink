@@ -80,6 +80,10 @@ export class PtpPropCode {
   static readonly BATTERY_LEVEL: number = 0x5001;
   static readonly WHITE_BALANCE: number = 0x5005;
   static readonly F_NUMBER: number = 0x5007;
+  /** 焦距（标准 FocalLength；整数 mm 约定，单位待真机标定，docs/03） */
+  static readonly FOCAL_LENGTH: number = 0x5008;
+  /** 对焦模式（标准属性码；尼康真机枚举文本形态待真机验证，docs/03 §7） */
+  static readonly FOCUS_MODE: number = 0x500A;
   static readonly EXPOSURE_TIME: number = 0x500D;
   static readonly EXPOSURE_PROGRAM_MODE: number = 0x500E;
   static readonly EXPOSURE_INDEX: number = 0x500F;

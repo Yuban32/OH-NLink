@@ -7,11 +7,11 @@
         "material": {
           "certpath": "C:\\Users\\ww965\\.ohos\\config\\default_OH-NLink_4CTP9W4AZMzGnfwtLNpgIBuBHR3NFDZgWU4vHRgzivA=.cer",
           "keyAlias": "debugKey",
-          "keyPassword": "0000001B01829299EAFE7AA76D911F07B4BF0FF303440CACF1CD07CBB5FAF01B57DAB341BE146E9DE8FB90",
+          "keyPassword": "0000001BEB73483B074CC5D11147B21982524B075054C2D527DEE5FF0667E6CE7027AC7AA2093781737318",
           "profile": "C:\\Users\\ww965\\.ohos\\config\\default_OH-NLink_4CTP9W4AZMzGnfwtLNpgIBuBHR3NFDZgWU4vHRgzivA=.p7b",
           "signAlg": "SHA256withECDSA",
           "storeFile": "C:\\Users\\ww965\\.ohos\\config\\default_OH-NLink_4CTP9W4AZMzGnfwtLNpgIBuBHR3NFDZgWU4vHRgzivA=.p12",
-          "storePassword": "0000001BE18581BD06E516146E78BEB2581E36AFB7EC1BD6791AE071EEF812F64A40B170A0D80F088372E1"
+          "storePassword": "0000001B0C071CF8E95452A443D0C76B30EA0542A0688C23C673665DFF67A58CC98736FF8A8459D2A41E9B"
         }
       }
     ],

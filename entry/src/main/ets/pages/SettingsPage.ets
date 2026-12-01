@@ -2,17 +2,26 @@ import { CameraConnection } from '../core/camera/CameraConnection';
 import { AppSettings } from '../core/util/AppSettings';
 import { Logger } from '../core/util/Logger';
 import { ConnState } from '../model/CameraTypes';
-import { connStateLabel, fpsLabel, stateColor, FLOATING_BAR_CLEARANCE } from './ConnStateUi';
+import { connStateLabel, fpsLabel, previewQualityLabel, stateColor } from './ConnStateUi';
+
+const TAG: string = 'SettingsPage';
 
 /**
- * 设置页签（悬浮 Tabs 第 3 页，docs/02 第 5 节）——混合式二级菜单：
+ * 设置页（docs/02 第 5 节；Rev.4：原页签 2 改 Navigation 子页 Settings，去页签栏）——混合式二级菜单：
  * - 顶部连接状态卡：状态圆点 + 文案/原因 + 型号电量 + 断开按钮
  * - 推页子项（行尾 chevron）：相机信息 / 相机地址 / 取景帧率（右侧当前档位）/ 关于镜桥
  * - 内联 Toggle：跳过 RAW 下载 / 调试日志
+ * - 入口：拍摄页右下齿轮（在线）、向导页右上齿轮（离线保底，可配置调试地址）
  */
+@Builder
+export function settingsBuilder() {
+  SettingsPage()
+}
+
 @ComponentV2
-export struct SettingsTab {
+export struct SettingsPage {
   conn: CameraConnection = CameraConnection.getInstance();
+  navPathStack: NavPathStack = new NavPathStack();
   @Local skipRaw: boolean = false;
   @Local logEnabled: boolean = true;
 
@@ -29,27 +38,42 @@ export struct SettingsTab {
   }
 
   build() {
-    Scroll() {
-      Column() {
-        Column({ space: 16 }) {
-          this.connCard()
-          this.menuCard()
-          this.toggleCard()
-          Text('设置即时生效并保存在本机')
-            .fontSize(12)
-            .fontColor('#AAAAAA')
+    NavDestination() {
+      Scroll() {
+        Column() {
+          Column({ space: 16 }) {
+            this.connCard()
+            this.menuCard()
+            this.downloadLocationCard()
+            this.toggleCard()
+            Text('设置即时生效并保存在本机')
+              .fontSize(12)
+              .fontColor('#AAAAAA')
+          }
+          .width('100%')
+          .constraintSize({ maxWidth: 560 })
+          .padding({ left: 16, right: 16, top: 16, bottom: 24 })
         }
         .width('100%')
-        .constraintSize({ maxWidth: 560 })
-        .padding({ left: 16, right: 16, top: 16, bottom: FLOATING_BAR_CLEARANCE })
+        .alignItems(HorizontalAlign.Center)
       }
       .width('100%')
-      .alignItems(HorizontalAlign.Center)
+      .height('100%')
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
     }
-    .width('100%')
-    .height('100%')
-    .align(Alignment.Top)
-    .scrollBar(BarState.Off)
+    .title('设置')
+    .onReady((ctx: NavDestinationContext) => {
+      Logger.debug(TAG, 'Settings onReady');
+      this.navPathStack = ctx.pathStack;
+    })
+    // 带结果出栈：触发推入方 onPop 回调（拍摄页据此恢复取景）；直接返回键 pop 无结果不会触发
+    .onBackPressed(() => {
+      Logger.debug(TAG, 'Settings onBackPressed');
+      // pop(true) 会命中 pop(animated?: boolean) 重载而非 pop(result)，必须传非布尔结果触发 onPop
+      this.navPathStack.pop(1);
+      return true;
+    })
   }
 
   /** 连接状态卡：圆点（忙态转圈）+ 文案 + 型号电量，已连接时提供断开按钮 */
@@ -120,6 +144,8 @@ export struct SettingsTab {
       this.menuDivider()
       this.fpsMenuRow()
       this.menuDivider()
+      this.previewQualityMenuRow()
+      this.menuDivider()
       this.menuRow('关于镜桥', '版本与协议说明', '', (): void => {
         this.conn.navStack.pushPathByName('About', '');
       })
@@ -161,6 +187,66 @@ export struct SettingsTab {
     .onClick(() => {
       this.conn.navStack.pushPathByName('LiveViewFps', '');
     })
+  }
+
+  /**
+   * 大图预览质量行：右侧当前档位直读 @Trace（多参数 @Builder 传参按值捕获不刷新，
+   * 与 fpsMenuRow 同理）；子页切换档位后返回本页自动重显
+   */
+  @Builder
+  previewQualityMenuRow() {
+    Row() {
+      Column({ space: 2 }) {
+        Text('大图预览质量')
+          .fontSize(15)
+          .fontColor('#333333')
+        Text('点击查看大图时的清晰度与加载速度')
+          .fontSize(12)
+          .fontColor('#999999')
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+
+      Text(previewQualityLabel(this.conn.previewQuality))
+        .fontSize(13)
+        .fontColor('#2E7D32')
+      SymbolGlyph($r('sys.symbol.chevron_right'))
+        .fontSize(16)
+        .fontColor(['#CCCCCC'])
+        .margin({ left: 4 })
+    }
+    .width('100%')
+    .padding(16)
+    .alignItems(VerticalAlign.Center)
+    .onClick(() => {
+      this.conn.navStack.pushPathByName('PreviewQuality', '');
+    })
+  }
+
+  /** 图片下载位置只读展示卡（HarmonyOS 图库路径由系统管理，不支持自定义） */
+  @Builder
+  downloadLocationCard() {
+    Row() {
+      Column({ space: 2 }) {
+        Text('图片下载位置')
+          .fontSize(15)
+          .fontColor('#333333')
+        Text('HarmonyOS 图库路径由系统统一管理，暂不支持自定义')
+          .fontSize(12)
+          .fontColor('#999999')
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+
+      Text('系统图库')
+        .fontSize(13)
+        .fontColor('#666666')
+    }
+    .width('100%')
+    .padding(16)
+    .alignItems(VerticalAlign.Center)
+    .borderRadius(12)
+    .backgroundColor('#F7F8FA')
   }
 
   /** 内联开关分组：跳过 RAW 下载 / 调试日志 */
