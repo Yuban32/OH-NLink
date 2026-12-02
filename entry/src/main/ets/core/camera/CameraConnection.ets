@@ -430,6 +430,12 @@ export class CameraConnection {
         opsText += (opsText === '' ? '' : ',') + '0x' + op.toString(16);
       }
       Logger.info(TAG, '支持操作码(' + info.operationsSupported.length + '): ' + opsText);
+      // DevicePropsSupported dump：ISO(0x500F) 等属性 Wi-Fi 支持面标定用（BUG3：Auto ISO 真机仅报基础值）
+      let propsText = '';
+      for (const prop of info.propsSupported) {
+        propsText += (propsText === '' ? '' : ',') + '0x' + prop.toString(16);
+      }
+      Logger.info(TAG, '支持属性码(' + info.propsSupported.length + '): ' + propsText);
       await client.openSession(1);
       session.registerEventListener(this.onPtpEvent);
       this.transport = transport;
