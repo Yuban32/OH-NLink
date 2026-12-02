@@ -74,14 +74,15 @@ owner: OH-NLink 项目
 | 属性码 | 名称 | 用途 |
 |---|---|---|
 | `0x5001` | BatteryLevel | 电量 |
+| `0x5005` | WhiteBalance | 白平衡（标准段 + 尼康私有段 `0x8010`–`0x8018`，文案对齐机内菜单，记录 #20） |
 | `0x5007` | FNumber | 光圈（只读展示） |
-| `0x500D` | ExposureTime | 快门时间（只读展示） |
-| `0x500F` | ExposureIndex | ISO（只读展示） |
+| `0x5008` | FocalLength | 焦段芯片（**单位 0.01mm**，真机实测 1600 → 16.0mm，记录 #20 回填） |
+| `0x500A` | FocusMode | 对焦模式（尼康私有枚举 `0x8010`/`0x8011`/`0x8012` → AF-S/AF-C/AF-A，记录 #20） |
+| `0x500D` | ExposureTime | 快门时间（只读展示；raw 为真实曝光时长，前端 `ShutterTable` 吸附标称 1/3 档，记录 #20） |
 | `0x500E` | ExposureProgramMode | 曝光模式 |
-| `0x5005` | WhiteBalance | 白平衡 |
-| `0x5008` | FocalLength | 焦段芯片（mm 整数直显，单位未真机标定，记录 #14） |
+| `0x500F` | ExposureIndex | ISO（只读展示；Auto ISO 时仅报基础值，实际拍摄可能更高，记录 #20） |
 
-EV 等尼康私有属性：真机验证 GetDeviceInfo 的 DevicePropsSupported 后补充进常量表。
+EV 等尼康私有属性：连接时已打印 DevicePropsSupported dump（记录 #20），真机 Wi-Fi 支持面标定待联调回填。
 
 ## 5. 尼康厂商扩展（Z50II V1.11 USB 实测已回填，PTP/IP 待联调）
 
@@ -97,7 +98,7 @@ EV 等尼康私有属性：真机验证 GetDeviceInfo 的 DevicePropsSupported �
 | `0x90C1` | AfDrive | 点按对焦（自动对焦驱动） | ✓ | |
 | `0x90C0` | InitiateCaptureRecInSdram | 实时取景中拍摄（暂存 SDRAM） | ✓ | |
 
-拍摄策略：Ready 态优先 `InitiateCapture 0x100E`；LiveView 态用 `0x90C0`（已广播，hasOp 门控通过）。
+拍摄策略（记录 #20 修订）：LV 感知三级阶梯——实时取景中 `0x90C0`（SDRAM，最快）→ `0x9207` → `0x100E`；非取景态 `0x9207`（写卡，补参 `[1,0]`）→ `0x90C0` → `0x100E`。各级 hasOp 门控 + 响应非 OK/异常落下一级并记日志，全部失败抛聚合错误；`0x9207`/`0x90C0` 响应 0xA001 DeviceBusy 自动重试（3 次 × 300ms）。
 
 ## 6. 实现要点
 
@@ -338,4 +339,18 @@ EV 等尼康私有属性：真机验证 GetDeviceInfo 的 DevicePropsSupported �
 - **四大 PoC 风险**：①Z50II PTP/IP 握手——上游 ptpip 驱动对尼康新机型无验证，第一优先验证 GetDeviceInfo 连通；②OHOS 运行时 dlopen 加载 camlibs 的沙箱来源限制——需从 hap `libs/` 打包并以 nativeLibraryDir 注入 CAMLIBS/IOLIBS 路径冒烟；③LGPL-2.1 合规——动态链接方式可上架 AppGallery，需附 license 文本与源码获取途径；④Nikon liveview 经 gphoto 0x9201 preview 在 PTP/IP 上无公开验证——帧率/延迟需与自研帧控（GetLiveViewImage 10-24fps）对比实测。
 - **产品决策约束（2026-12-01 用户拍板）**：**不做 camlibs 裁剪**——未来若启动移植，保留完整 libgphoto2 功能集（全部 camlibs 驱动），定位为多品牌扩展技术底座；放弃"只留 ptp2 单驱动"的体积优化方案。全量 camlibs 打包体积代价（40+ so，数 MB～十几 MB）与 hap libs/ 全量 dlopen 加载方案留待 PoC 实测。
 - **决策**：暂不启动移植 PoC；本记录作为日后多品牌扩展启动时的技术情报入口（起点：`openharmony-sig/tpc_c_cplusplus` thirdparty/libgphoto2 配方；本项目 Z50II 字节级实测数据与 mock 相机体系可反向验证移植正确性）。
+
+### 记录 #20：真机 10 BUG 修复轮——拍摄/参数显示/保存重构/预览崩溃全线修复（2026-12-02，真机实测反馈 → 修复 → 模拟器 API 26 回归）
+
+- **背景**：真机（Mate 60 Pro + Z50II PTP/IP）实测暴露 10 项 BUG，按计划逐项修复提交（`110632d`→`9e3e26c` 共 7 commit）；真机环境暂不可用，回归改在模拟器（Mate 90 Pro，HarmonyOS 7.0.0 / API 26 = targetSdkVersion）完成。
+- **BUG1 拍摄失败 0x2006 参数不支持**（`3111a6d`）：根因 0x9207 InitiateCaptureRecInMedia 缺参——补 `[1,0]`（digiCamControl/gphoto2 惯例）；拍摄改 LV 感知三级阶梯（§5 修订）；0x9207/0x90C0 响应 0xA001 DeviceBusy 自动重试 3 次 × 300ms。
+- **BUG2 快门显示 1/3333**（`25360e0`）：0x500D 上报真实曝光时长（0.1ms 单位）与标称档有机械误差——新增 `util/ShutterTable`：尼康 1/3 档完整阶梯（秒档 30…1s 共 16 档 + 分数档 1/1.3…1/8000 共 38 档），|log2(实测/标称)| ≤ 0.25EV 吸附，未命中回退实测直算。验算锚点：0.30ms→1/3200、33.3ms→1/30、30000ms→30s、2500ms→2.5s。
+- **BUG3 Auto ISO 仅报基础值**（`9e3e26c`）：0x500F 在 Auto ISO 下只返回基础 ISO（机内实际可用更高），协议层限制非缺陷——连接时打印 DevicePropsSupported dump（`支持属性码(N): 0x…`）供 Wi-Fi 支持面标定，显示限制已文档化（§4）。
+- **BUG4 焦段 1600mm**（`ff7f26d`）：0x5008 单位为 **0.01mm**（1600 → 16.0mm），显示改 ÷100 一位小数（§4 回填）。
+- **BUG5-7 对焦模式未映射**（`ff7f26d`）：0x500A 尼康私有枚举 `0x8010`/`0x8011`/`0x8012` → AF-S/AF-C/AF-A（§4 回填）。
+- **BUG8 白平衡未映射 + 文案**（`ff7f26d`）：0x5005 枚举补全——标准段 case 4→晴天、case 9→背阴（对齐机内中文菜单措辞）；尼康私有段 `0x8010`–`0x8018` 按 gphoto2 `ptp.h PTP_NIKON_WB_*` 对齐：0x8010 自动 / 0x8011 白炽灯 / 0x8012 荧光灯 / 0x8013 晴天 / 0x8014 闪光灯 / 0x8015 阴天 / 0x8016 背阴 / 0x8017 选择色温 / 0x8018 手动预设。
+- **BUG9 NEF 保存失败**（`12cf2b3`）：保存链路全量重写为「用户目录文件复制」——弃 `photoAccessHelper` 图库入库（NEF 不受支持），改 `DocumentViewPicker.select()` + `DocumentSelectMode.FOLDER`（枚举 FILE=0/FOLDER=1/MIXED=2，`maxSelectNumber=1`）由用户选目录，`fileIo` fd 级拷贝，重名 `' (n)'` 后缀。**API 考古结论**（SDK 文档缺位，实测/d.ts 核对）：①`picker.FolderPicker` 不存在；②`DocumentViewPicker.selectFolder()` 在 targetSdk 26 SDK 不存在（编译报错验证）；③`fileShare.persistPermission` 需 `FILE_ACCESS_PERSIST` 受限权限（不在开放权限列表，三方不可用）→ 目录授权为**临时授权**（应用/设备重启失效），URI+目录名存偏好仅同会话复用，`probeDir`（`openSync` 只读探测）失效自动清偏好重弹选择器。设置页新增「文件保存位置」卡片（可重选）；`WRITE_IMAGEVIDEO` 权限及 `perm_write_image_reason` 随之移除（权限最小化，docs/02 §9 / docs/04 C6 同步）。
+- **BUG10 预览 release of undefined 闪退**（`110632d`）：下载失败/取消清理半成品缓存 + `isCacheComplete`（`stat.size === ObjectItem.size`）完整性校验（loadPreview 建源双重校验损坏重下、三处复用点改判缓存完整、预览 pm 判空守卫、格子点击双推守卫）。
+- **回归**：`devecocli check arkts` 全量 34 文件 0 错；`devecocli build` SUCCESS（仅基线 warning：getContext 废弃 / INTERNET 声明）；模拟器 Mate 90 Pro 安装启动 Smoke: PASS（启动链 onCreate → onWindowStageCreate → "Succeeded in loading the content."，无新 jscrash——crash 目录仅存 2026-12-01 修复前旧档案）；启动页截图经多模态识别确认向导页正常渲染（三步骤卡 + 「开始连接」按钮 + 排障提示）。
+- **遗留（真机校准清单，10 项，环境恢复后执行）**：①快门标称吸附对照机内 LCD 逐档验证；②0x5008 焦段变焦跟动（16-50mm 镜头全程）；③AF-S/AF-C/AF-A 机顶拨杆切换映射；④WB 私有段 0x8010–0x8018 逐档对照机内菜单；⑤Auto ISO 基础值行为确认（Auto ISO 开/关）；⑥拍摄阶梯三级走查（LV 内/外各触发一次，日志核对）；⑦NEF 保存后 PC 端可读性；⑧DeviceBusy 重试触发场景（连拍/写卡中）；⑨预览崩溃回归（断连/取消下载路径复测）；⑩propsSupported dump 与 §4/§5 表对照回填。
 

@@ -45,7 +45,7 @@ owner: OH-NLink 项目
 
 ## C6 权限合规
 
-- 权限最小化：INTERNET / GET_WIFI_INFO / GET_NETWORK_INFO（system_grant）+ WRITE_IMAGEVIDEO（user_grant，仅静默批量开启后申请）
+- 权限最小化：INTERNET / GET_WIFI_INFO / GET_NETWORK_INFO / ACCELEROMETER（均 system_grant，无任何 user_grant 权限）；保存目录经 `DocumentViewPicker` 用户临时授权（记录 #20，`WRITE_IMAGEVIDEO` 已移除）
 - 不申请：位置（探测不依赖 SSID）、蓝牙（BLE 已排除）、后台网络类权限
 - 每个权限在申请处提供用途说明；About 页公示权限用途
 - 状态：✅ Phase 1 落实

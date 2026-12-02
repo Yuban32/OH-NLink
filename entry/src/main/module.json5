@@ -24,16 +24,6 @@
       },
       {
         "name": "ohos.permission.ACCELEROMETER"
-      },
-      {
-        "name": "ohos.permission.WRITE_IMAGEVIDEO",
-        "reason": "$string:perm_write_image_reason",
-        "usedScene": {
-          "when": "inuse",
-          "abilities": [
-            "EntryAbility"
-          ]
-        }
       }
     ],
     "abilities": [

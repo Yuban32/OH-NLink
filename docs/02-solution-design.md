@@ -78,7 +78,7 @@ Phase 1 UI 重构后为"悬浮页签 + 推入子页"两层结构（无独立首�
 | 页签 | 文件 | 内容 |
 |---|---|---|
 | 拍摄 / 连接向导（tab0，随连接状态切换文案） | `pages/RemoteControlPage.ets` / `pages/ConnectWizardPage.ets` | 连接前显示三步图文向导（相机菜单路径 → 连接 → 自动探测），连接后自动切为取景遥控页：取景流 + 顶部参数只读条（光圈/快门/ISO/EV）+ 点按取景区触发 AfDrive + 快门 |
-| 影库 | `pages/GalleryPage.ets` | 缩略图网格（LazyForEach + IDataSource + 串行取图队列，最新优先排序）、多选批量下载→系统弹窗批量存图库、点击格子压栈进入相册式全屏预览页 |
+| 影库 | `pages/GalleryPage.ets` | 缩略图网格（LazyForEach + IDataSource + 串行取图队列，最新优先排序）、多选批量下载→保存到用户目录、点击格子压栈进入相册式全屏预览页 |
 | 设置 | `pages/SettingsPage.ets` | 连接状态卡（含断开按钮）、相机信息/相机地址/取景帧率/大图预览质量/关于入口、图片下载位置只读行、调试日志与跳过 RAW 开关 |
 
 **子层（系统路由表 `resources/base/profile/router_map.json`，NavDestination 推入）**
@@ -111,8 +111,8 @@ Phase 1 UI 重构后为"悬浮页签 + 推入子页"两层结构（无独立首�
 - 缩略图：`GetThumb`，内存 LRU（上限 96 张 PixelMap，`Map` 手写）；解码 ≤512px 有界降采样（`decodeCapped`，仅缩小不放大，防内嵌小缩略图被拉伸发糊）
 - 下载：JPEG 直接 `GetObject`；大文件（NEF/MP4）用 `GetPartialObject(offset, len)` 分块（256KB）循环 + 进度回调 + 可取消，落盘到 `context.cacheDir` 临时文件
 - 大图预览：点击格子压栈 `PhotoPreview`（相册式全屏：Swiper 切页、双击 1x↔2.5x、捏合 1–5x、放大后平移钳位、单击切换沉浸 chrome）；质量四档——低（复用网格缩略图秒开，不下载原图）/ 中（≤1440px，默认）/ 高（屏幕物理像素）/ 原图（全分辨率），设置子页 `PreviewQuality` 可选；渐进加载（缩略图秒显 → 按档位解码替换）+ 相邻页串行预取 + 预览 LRU 容量 3
-- 存入相册（`util/PhotoSaver`）：`photoAccessHelper.showAssetsCreationDialog`（API 12+，多文件一次系统确认弹窗，单批 ≤100、超出自动分批各弹一次）；用户同意返回已创建的可写 URI，应用 `fileIo` fd 级拷贝写入完成入库，成功后删除 cache 临时文件；用户拒绝返回空列表=本次不保存、文件保留缓存；**每次保存动作（批量或单张）必弹系统确认，无任何静默保存路径**（`WRITE_IMAGEVIDEO` 声明保留但运行时永不请求）
-- 下载位置：HarmonyOS 图库路径由系统统一管理，不支持自定义；设置页只读展示"系统图库"
+- 保存到用户目录（`util/PhotoSaver`，记录 #20 重写）：`DocumentViewPicker.select()` + `DocumentSelectMode.FOLDER`（`maxSelectNumber=1`）由用户选定保存目录，`fileIo` fd 级拷贝写入，重名自动 `' (n)'` 后缀；成功后删除 cache 临时文件，toast 报计数与目录名。**目录授权为临时授权**（`FILE_ACCESS_PERSIST` 受限权限三方不可用，应用/设备重启失效）：URI+目录名存偏好仅同会话复用，`probeDir`（`openSync` 只读探测）失效即清偏好自动重弹选择器；用户取消选择=本次不保存、文件保留缓存。NEF/MP4 因 `photoAccessHelper` 图库入库不支持改走此路径（JPEG 统一行为）
+- 保存位置：设置页「文件保存位置」卡片展示当前目录名、点击可重选（重新授权）
 - 下载完成后发送 `DeleteObject` 可选（设置开关，默认关；UI 二次确认）
 
 ## 8. 状态管理与 ArkTS 合规
@@ -130,9 +130,9 @@ Phase 1 UI 重构后为"悬浮页签 + 推入子页"两层结构（无独立首�
 | `ohos.permission.INTERNET` | system_grant | 与相机建立 TCP 连接 |
 | `ohos.permission.GET_WIFI_INFO` | system_grant | 判断 Wi-Fi 连接状态 |
 | `ohos.permission.GET_NETWORK_INFO` | system_grant | 网络可达性判断 |
-| `ohos.permission.WRITE_IMAGEVIDEO` | user_grant（reason + usedScene） | 仅"静默批量下载"开启后申请；默认不触发 |
+| `ohos.permission.ACCELEROMETER` | system_grant | 拍摄页横竖屏旋转检测 |
 
-合规原则：**权限最小化**。不申请位置权限（探测不依赖 SSID）、不申请蓝牙权限（BLE 已排除）、不申请后台网络类权限。
+合规原则：**权限最小化**。不申请位置权限（探测不依赖 SSID）、不申请蓝牙权限（BLE 已排除）、不申请后台网络类权限；保存目录经 `DocumentViewPicker` 用户临时授权，无常驻媒体权限（`WRITE_IMAGEVIDEO` 已随记录 #20 保存重构移除）。
 
 资源规范：
 - `base/element/string.json`（中文为准）；新增颜色、向导步骤图标（SymbolGlyph/自绘优先）

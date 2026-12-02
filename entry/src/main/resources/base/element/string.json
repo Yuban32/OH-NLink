@@ -11,10 +11,6 @@
     {
       "name": "EntryAbility_label",
       "value": "镜桥"
-    },
-    {
-      "name": "perm_write_image_reason",
-      "value": "在开启“静默批量下载”后，用于将相机影像保存到系统相册。仅在您主动开启该功能时申请。"
     }
   ]
 }
