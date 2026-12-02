@@ -12,3 +12,7 @@
 /.appanalyzer
 /.cache
 /.deveco/ui-verification/
+/.deveco/*.png
+/.deveco/*.jpeg
+/.deveco/*.jpg
+/.deveco/*.json
